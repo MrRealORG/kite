@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kite",
+  "version": "0.1.0",
+  "identifier": "dev.androidlite.kite",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "perMachine", "compression": "lzma" }
+    },
+    "fileAssociations": [
+      { "ext": ["apk"], "name": "Android app", "description": "Android app (APK)", "role": "Viewer", "mimeType": "application/vnd.android.package-archive" },
+      { "ext": ["xapk", "apks", "apkm"], "name": "Android app bundle", "description": "Android app bundle", "role": "Viewer" }
+    ]
+  }
+}

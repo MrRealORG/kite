@@ -1,0 +1,47 @@
+# Kite: the control panel and APK installer (Tauri 2 + React). Builds a small NSIS installer
+# for Windows 10/11 x64 and checks the front end on every push that touches kite/.
+name: kite
+
+on:
+  push:
+    paths: ['kite/**', '.github/workflows/kite.yml']
+  pull_request:
+    paths: ['kite/**', '.github/workflows/kite.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: kite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kite/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kite/src-tauri
+      - name: Install
+        run: npm ci
+      - name: Icons from the Kite logo
+        run: npx tauri icon public/kite.svg
+      - name: Unit tests (Rust side)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build
+        run: npx tauri build
+      - name: Sizes
+        shell: pwsh
+        run: |
+          Get-ChildItem src-tauri/target/release/kite.exe, src-tauri/target/release/bundle/nsis/*.exe |
+            ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kite-windows-x64
+          path: |
+            kite/src-tauri/target/release/kite.exe
+            kite/src-tauri/target/release/bundle/nsis/*.exe

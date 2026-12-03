@@ -1,0 +1,253 @@
+// Kite's bridge to the engine. In the app every call goes to `dsa` through Tauri; opened in a
+// plain browser (design preview, `npm run dev`), it answers with sample data instead.
+import type { UnlistenFn } from '@tauri-apps/api/event';
+
+export const inApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+export type RunOutput = { code: number; stdout: string; stderr: string };
+
+export type EngineState = 'Stopped' | 'Starting' | 'Active' | 'Dozing' | 'Frozen' | 'Stopping' | 'Stalled';
+
+export type Status = {
+  state: EngineState;
+  last_reason?: string | null;
+  problem?: string | null;
+  virtualization_causes?: string[] | null;
+};
+
+export type App = {
+  package: string;
+  label: string;
+  version_name?: string;
+  icon_png?: string;
+  app_bytes?: number;
+  data_bytes?: number;
+};
+
+export type Settings = {
+  clipboard: boolean;
+  freeze: boolean;
+  memory_limit_mb: number;
+  arm_translation: boolean;
+  developer_mode: boolean;
+  adb_address?: string;
+  links_in_android: boolean;
+  stop_without_asking: boolean;
+  file_sharing?: boolean;
+  app_fullscreen?: string;
+  render_gpu?: string;
+};
+
+export type ApkInfo = {
+  package: string;
+  label: string;
+  version_name?: string;
+  version_code?: number;
+  icon?: { kind: string; png?: string; foreground?: { kind: string; png?: string } };
+  size?: number;
+  total_size?: number;
+  android?: 'running' | 'stopped' | 'unreachable';
+  installed?: { version_code: number; version_name: string } | null;
+  install?: 'new' | 'update' | 'reinstall' | 'downgrade' | 'signature-mismatch' | null;
+  runs_arm64?: boolean | null;
+  abis?: string[];
+};
+
+export type InstallEvent =
+  | { kind: 'stage'; stage: 'starting' | 'sending' | 'installing' | string }
+  | { kind: 'progress'; percent: number }
+  | { kind: 'done'; package: string }
+  | { kind: 'error'; reason: string; message: string };
+
+async function invoke<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+
+/** Runs `dsa <args> --json` and parses what it printed. */
+export async function dsaJson<T>(args: string[]): Promise<T> {
+  if (!inApp) return mock<T>(args);
+  const out = await invoke<RunOutput>('dsa', { args: [...args, '--json'] });
+  if (out.code !== 0) throw new Error(firstLine(out.stderr) || `dsa ${args[0]} failed`);
+  return JSON.parse(out.stdout) as T;
+}
+
+/** Runs `dsa <args>` for its effect. */
+export async function dsaRun(args: string[]): Promise<void> {
+  if (!inApp) {
+    await sleep(350);
+    return;
+  }
+  const out = await invoke<RunOutput>('dsa', { args });
+  if (out.code !== 0) throw new Error(firstLine(out.stderr) || `dsa ${args[0]} failed`);
+}
+
+export const engine = {
+  status: () => dsaJson<Status>(['status', '--no-start']),
+  start: () => dsaRun(['start']),
+  stop: () => dsaRun(['stop']),
+  apps: () => dsaJson<{ apps: App[] }>(['apps', 'list']).then(r => r.apps),
+  launch: (pkg: string) => dsaRun(['launch', pkg, '--wait-first-frame']),
+  uninstall: (pkg: string) => dsaRun(['apps', 'uninstall', pkg]),
+  settings: () => dsaJson<Settings>(['settings']),
+  set: (name: string, value: string) => dsaRun(['settings', 'set', name, value]),
+  apkInfo: (file: string) => dsaJson<ApkInfo>(['apk-info', file]),
+  memory: () => dsaJson<any>(['memory'])
+};
+
+/** Installs `file`, calling `on` for each step until it is done or refused. */
+export async function installApk(file: string, on: (e: InstallEvent) => void): Promise<void> {
+  if (!inApp) return mockInstall(on);
+  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+  const win = getCurrentWebviewWindow();
+  let unlisten: UnlistenFn | undefined;
+  await new Promise<void>(async resolve => {
+    unlisten = await win.listen<InstallEvent>('kite://install', ({ payload }) => {
+      on(payload);
+      if (payload.kind === 'done' || payload.kind === 'error') resolve();
+    });
+    invoke('install_apk', { path: file }).catch(e => {
+      on({ kind: 'error', reason: 'other', message: String(e) });
+      resolve();
+    });
+  });
+  unlisten?.();
+}
+
+export async function openPanel() {
+  if (inApp) await invoke('open_panel', {});
+}
+
+/** Opens the installer window for a file (from a drop on the panel). */
+export async function openInstaller(path: string) {
+  if (inApp) await invoke('open_installer', { path });
+  else window.open(`?mode=install&file=${encodeURIComponent(path)}`, '_blank', 'width=440,height=560');
+}
+
+/** Windows' file picker for an APK; undefined if the user cancels. */
+export async function pickApk(): Promise<string | undefined> {
+  if (!inApp) return 'C:\\Users\\you\\Downloads\\Spotify.apk';
+  return (await invoke<string | null>('pick_apk', {})) ?? undefined;
+}
+
+export async function windowControl(action: 'close' | 'minimize' | 'maximize') {
+  if (!inApp) return;
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const w = getCurrentWindow();
+  if (action === 'close') await w.close();
+  else if (action === 'minimize') await w.minimize();
+  else await w.toggleMaximize();
+}
+
+export function iconSrc(png?: string) {
+  return png ? `data:image/png;base64,${png}` : undefined;
+}
+
+export function apkIcon(info?: ApkInfo) {
+  if (!info?.icon) return undefined;
+  if (info.icon.kind === 'image') return iconSrc(info.icon.png);
+  if (info.icon.foreground?.kind === 'image') return iconSrc(info.icon.foreground.png);
+  return undefined;
+}
+
+export function fileName(path: string) {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+export function bytes(n?: number) {
+  if (!n) return '';
+  const mb = n / 1024 / 1024;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
+}
+
+/** Plain words for the engine's refusal codes. */
+export function reasonText(reason: string) {
+  const words: Record<string, string> = {
+    incompatible: "This app isn't made for this Android.",
+    'conflicting-signature': 'A different copy of this app is already installed.',
+    'signature-mismatch': 'A different copy of this app is already installed.',
+    'invalid-apk': "This file isn't a working Android app.",
+    'insufficient-storage': "Android is out of space.",
+    downgrade: 'A newer version is already installed.',
+    blocked: 'Android blocked this app.',
+    'translation-off': 'This app needs ARM support. Turn on "Run ARM apps" in Kite.',
+    'app-bundle': "This is a developer bundle (.aab), not an installable app.",
+    'encrypted-bundle': "This bundle is encrypted and can't be installed.",
+    'engine-missing': "The Android engine isn't installed yet.",
+    'virtualization-off': 'Turn on virtualization in your PC BIOS first.'
+  };
+  return words[reason] ?? 'Something went wrong while installing.';
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const firstLine = (s: string) => s.trim().split('\n')[0];
+
+// ---- sample data for the design preview ---------------------------------------------------
+
+const sample = (name: string, label: string, v = '1.0') => ({ package: name, label, version_name: v });
+
+async function mock<T>(args: string[]): Promise<T> {
+  await sleep(250);
+  const params = new URLSearchParams(location.search);
+  switch (args[0]) {
+    case 'status':
+      return { state: 'Active' } as T;
+    case 'apps':
+      return {
+        apps: [
+          sample('org.telegram.messenger', 'Telegram', '11.5'),
+          sample('com.spotify.music', 'Spotify', '9.0'),
+          sample('org.mozilla.firefox', 'Firefox', '134'),
+          sample('com.whatsapp', 'WhatsApp', '2.24'),
+          sample('com.google.android.calculator', 'Calculator', '8.6'),
+          sample('org.videolan.vlc', 'VLC', '3.6')
+        ]
+      } as T;
+    case 'settings':
+      return {
+        clipboard: true,
+        freeze: true,
+        memory_limit_mb: 0,
+        arm_translation: true,
+        developer_mode: false,
+        adb_address: '127.0.0.1:58526',
+        links_in_android: false,
+        stop_without_asking: false,
+        file_sharing: true,
+        app_fullscreen: 'window'
+      } as T;
+    case 'apk-info': {
+      const already = params.get('demo') === 'installed';
+      return {
+        package: 'org.telegram.messenger',
+        label: 'Telegram',
+        version_name: '11.5.3',
+        size: 78_000_000,
+        android: 'running',
+        installed: already ? { version_code: 5000, version_name: '11.5.3' } : null,
+        install: already ? 'reinstall' : 'new'
+      } as T;
+    }
+    case 'memory':
+      return { guest: { mem_total_kb: 1_048_576, mem_free_kb: 402_000 } } as T;
+  }
+  return {} as T;
+}
+
+async function mockInstall(on: (e: InstallEvent) => void) {
+  const fail = new URLSearchParams(location.search).get('demo') === 'error';
+  on({ kind: 'stage', stage: 'starting' });
+  await sleep(900);
+  on({ kind: 'stage', stage: 'sending' });
+  for (let p = 0; p <= 100; p += 4) {
+    on({ kind: 'progress', percent: p });
+    await sleep(60);
+    if (fail && p >= 64) {
+      on({ kind: 'error', reason: 'insufficient-storage', message: 'not enough space on /data' });
+      return;
+    }
+  }
+  on({ kind: 'stage', stage: 'installing' });
+  await sleep(1200);
+  on({ kind: 'done', package: 'org.telegram.messenger' });
+}
