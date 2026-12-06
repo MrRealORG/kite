@@ -261,3 +261,9 @@ img { -webkit-user-drag: none; }
 /* why Android won't start */
 .hero-note { display: flex; align-items: center; gap: 12px; margin-top: 12px; max-width: 640px; padding: 10px 12px 10px 16px; border-radius: 16px; color: var(--text); }
 .hero-note-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* progress bar: one scaled layer, no repaint of the track */
+.bar { position: relative; height: 8px; border-radius: 999px; overflow: hidden; background: rgba(15, 40, 70, 0.12); }
+.bar-fill { position: absolute; inset: 0; transform-origin: left center; border-radius: 999px; background: #22c55e; transition: transform 0.6s ease-out; }
+.drive-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--text); border: 1.5px solid transparent; cursor: pointer; }
+.drive-pill.on { border-color: #22c55e; box-shadow: inset 0 0 0 1px #22c55e; }

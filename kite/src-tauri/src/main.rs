@@ -193,7 +193,8 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
         .collect())
 }
 
-fn get_engine(emit: &dyn Fn(SetupEvent)) -> Result<bool, String> {
+fn get_engine(emit: &dyn Fn(SetupEvent), drive: Option<String>) -> Result<bool, String> {
+    let drive = drive.filter(|d| is_drive(d));
     emit(SetupEvent::Stage { stage: "finding".into() });
     let release: serde_json::Value = serde_json::from_str(&fetch_text(ENGINE_RELEASES)?)
         .map_err(|e| format!("The release list could not be read: {e}"))?;
@@ -212,7 +213,11 @@ fn get_engine(emit: &dyn Fn(SetupEvent)) -> Result<bool, String> {
             })
         });
 
-    let dir = std::env::temp_dir().join("Kite");
+    // The setup file waits on the drive Android goes to, so C: needs no room for it either.
+    let dir = match &drive {
+        Some(d) => PathBuf::from(format!("{d}\\Kite\\Downloads")),
+        None => std::env::temp_dir().join("Kite"),
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(&name);
     let _ = std::fs::remove_file(&file);
@@ -266,8 +271,19 @@ fn get_engine(emit: &dyn Fn(SetupEvent)) -> Result<bool, String> {
     emit(SetupEvent::Stage { stage: "installing".into() });
     // Setup asks for administrator rights itself. /passive shows only its progress bar;
     // DSA_ENABLE_VIRTUALIZATION=1 turns on Virtual Machine Platform when it is off.
+    // On another drive, the program and its data folder (Android's system image, its updates
+    // and logs) go there: setup's InstallFolder and DataFolder.
+    let mut args = vec![
+        "/passive".to_string(),
+        "/norestart".to_string(),
+        "DSA_ENABLE_VIRTUALIZATION=1".to_string(),
+    ];
+    if let Some(d) = &drive {
+        args.push(format!("InstallFolder={d}\\Kite\\Engine"));
+        args.push(format!("DataFolder={d}\\Kite\\Android"));
+    }
     let code = Command::new(&file)
-        .args(["/passive", "/norestart", "DSA_ENABLE_VIRTUALIZATION=1"])
+        .args(&args)
         .status()
         .map_err(|e| format!("Setup could not start: {e}"))?
         .code()
@@ -279,6 +295,87 @@ fn get_engine(emit: &dyn Fn(SetupEvent)) -> Result<bool, String> {
         1602 | 1223 => Err("Setup was cancelled.".into()),
         other => Err(format!("Setup failed (code {other}). Its log is in %TEMP%.")),
     }
+}
+
+/// `C:` and the like.
+fn is_drive(d: &str) -> bool {
+    let b = d.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+#[derive(serde::Serialize)]
+struct Drive {
+    letter: String,
+    free_gb: f64,
+    size_gb: f64,
+}
+
+fn hidden(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// The PC's local hard drives with their free space, to pick where Android goes.
+#[tauri::command]
+async fn list_drives() -> Result<Vec<Drive>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = hidden(Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            "@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { @{ letter = $_.DeviceID; free = [double]$_.FreeSpace; size = [double]$_.Size } }) | ConvertTo-Json -Compress",
+        ]))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let value: serde_json::Value = serde_json::from_str(text.trim()).map_err(|e| e.to_string())?;
+        let list = match value {
+            serde_json::Value::Array(a) => a,
+            other => vec![other],
+        };
+        Ok(list
+            .iter()
+            .filter_map(|d| {
+                Some(Drive {
+                    letter: d.get("letter")?.as_str()?.to_string(),
+                    free_gb: d.get("free")?.as_f64()? / 1e9,
+                    size_gb: d.get("size")?.as_f64()? / 1e9,
+                })
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where the engine keeps Android's system image: the data folder setup recorded.
+#[tauri::command]
+async fn engine_data_folder() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = hidden(Command::new("reg").args([
+            "query",
+            r"HKLM\SOFTWARE\thisisthepy\DSA",
+            "/v",
+            "DataFolder",
+            "/reg:64",
+        ]))
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.lines()
+            .find(|l| l.contains("DataFolder"))
+            .and_then(|l| l.split("REG_SZ").nth(1))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Installs Microsoft's "OpenCL, OpenGL, and Vulkan Compatibility Pack" with winget. It carries
@@ -381,12 +478,12 @@ async fn fetch_launcher() -> Result<String, String> {
 /// Downloads and installs the engine, sending each step to the window that asked as a
 /// `kite://setup` event.
 #[tauri::command]
-async fn setup_engine(window: tauri::Window) -> Result<(), String> {
+async fn setup_engine(window: tauri::Window, drive: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |event: SetupEvent| {
             let _ = window.emit_to(window.label(), "kite://setup", event);
         };
-        match get_engine(&emit) {
+        match get_engine(&emit, drive) {
             Ok(restart) => emit(SetupEvent::Done { restart }),
             Err(message) => emit(SetupEvent::Error { message }),
         }
@@ -642,7 +739,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             open_for(app, &args);
         }))
-        .invoke_handler(tauri::generate_handler![dsa, engine_installed, setup_engine, fetch_launcher, open_url, install_graphics_pack, install_apk, open_panel, open_installer, pick_apk])
+        .invoke_handler(tauri::generate_handler![dsa, engine_installed, setup_engine, fetch_launcher, open_url, install_graphics_pack, list_drives, engine_data_folder, install_apk, open_panel, open_installer, pick_apk])
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             open_for(app.handle(), &args);

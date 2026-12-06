@@ -13,7 +13,35 @@ export type Status = {
   last_reason?: string | null;
   problem?: string | null;
   virtualization_causes?: string[] | null;
+  update_notice?: string | null;
 };
+
+/** How far the engine has got downloading Android, from its `update_notice`. */
+export type ImageDownload = { version: string; percent: number; doneGb: number; totalGb: number };
+
+export function imageDownload(status?: Status): ImageDownload | undefined {
+  const m = status?.update_notice?.match(/downloading Android (\S+): (\d+)% \(([\d.]+) of ([\d.]+) GB\)/);
+  if (!m) return undefined;
+  return { version: m[1], percent: +m[2], doneGb: +m[3], totalGb: +m[4] };
+}
+
+export type Drive = { letter: string; free_gb: number; size_gb: number };
+
+/** The PC's hard drives with their free space. */
+export async function listDrives(): Promise<Drive[]> {
+  if (!inApp)
+    return [
+      { letter: 'C:', free_gb: 3.4, size_gb: 119 },
+      { letter: 'D:', free_gb: 212, size_gb: 465 }
+    ];
+  return invoke<Drive[]>('list_drives', {}).catch(() => []);
+}
+
+/** Where the engine keeps Android's system (its data folder), when it is installed. */
+export async function engineDataFolder(): Promise<string | undefined> {
+  if (!inApp) return 'C:\\ProgramData\\DSA';
+  return (await invoke<string | null>('engine_data_folder', {}).catch(() => null)) ?? undefined;
+}
 
 export type App = {
   package: string;
@@ -86,6 +114,10 @@ export async function dsaJson<T>(args: string[]): Promise<T> {
 export async function dsaRun(args: string[]): Promise<void> {
   if (!inApp) {
     await sleep(350);
+    if (args[0] === 'start' && new URLSearchParams(location.search).get('demo') === 'noimage')
+      throw new Error(
+        'dsa: Android did not start: the DSA service: Android is not started because it would have nothing to draw on: no GPU has a Vulkan driver DSA can use'
+      );
     return;
   }
   const out = await invoke<RunOutput>('dsa', { args });
@@ -148,7 +180,7 @@ export async function engineInstalled(): Promise<boolean> {
 }
 
 /** Downloads and installs the Android engine (it then downloads Android itself). */
-export async function setupEngine(on: (e: SetupEvent) => void): Promise<void> {
+export async function setupEngine(on: (e: SetupEvent) => void, drive?: string): Promise<void> {
   if (!inApp) {
     on({ kind: 'stage', stage: 'downloading' });
     for (let p = 0; p <= 100; p += 10) {
@@ -168,7 +200,7 @@ export async function setupEngine(on: (e: SetupEvent) => void): Promise<void> {
       on(payload);
       if (payload.kind === 'done' || payload.kind === 'error') resolve();
     });
-    invoke('setup_engine', {}).catch(e => {
+    invoke('setup_engine', { drive: drive ?? null }).catch(e => {
       on({ kind: 'error', message: String(e) });
       resolve();
     });
@@ -240,7 +272,7 @@ export function blocker(reason?: string | null): Blocker | undefined {
 
 /** The engine's message without its `dsa: the DSA service:` prefixes, in plain words when Kite knows it. */
 export function plain(message: string): string {
-  const m = message.replace(/^(dsa:\s*)?(the DSA service:\s*)?/i, '').trim();
+  const m = message.replace(/^((dsa|the DSA service|Android did not start)\s*:\s*)+/i, '').trim();
   switch (blocker(m)) {
     case 'no-image':
       return 'Android is still downloading. Kite starts it when it is ready.';
@@ -319,6 +351,7 @@ async function mock<T>(args: string[]): Promise<T> {
   const params = new URLSearchParams(location.search);
   switch (args[0]) {
     case 'status': {
+      if (params.has('noengine')) throw new Error('The Android engine is not installed');
       const demo = params.get('demo');
       if (demo === 'gpu')
         return {
@@ -326,8 +359,15 @@ async function mock<T>(args: string[]): Promise<T> {
           last_reason:
             'the DSA service: Android is not started because it would have nothing to draw on: no GPU has a Vulkan driver DSA can use'
         } as T;
-      if (demo === 'noimage')
-        return { state: 'Stopped', last_reason: 'no Android image is installed yet; the service downloads one after installation' } as T;
+      if (demo === 'noimage') {
+        const w = window as unknown as { __dl?: number };
+        w.__dl = Math.min(1.1, (w.__dl ?? 0.38) + 0.012);
+        return {
+          state: 'Stopped',
+          last_reason: 'no Android image is installed yet; the service downloads one after installation',
+          update_notice: `downloading Android 16.0.0: ${Math.round((w.__dl / 1.1) * 100)}% (${w.__dl.toFixed(2)} of 1.1 GB)`
+        } as T;
+      }
       return { state: 'Active' } as T;
     }
     case 'apps':

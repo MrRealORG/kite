@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import KiteScene from '../components/KiteScene';
 import Sky from '../components/Sky';
 import ChromeText from '../components/ChromeText';
 import { KiteLoader, Segmented, Toggle } from '../components/ui/controls';
 import { IconClose, IconFull, IconGear, IconMax, IconMin, IconMore, IconPlay, IconPlus, IconPower, IconSearch, IconShortcut, IconTrash, IconUpload, IconWindow } from '../components/ui/icons';
-import { LAUNCHER, blocker, installGraphicsPack, plain, engine, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
+import { LAUNCHER, blocker, imageDownload, installGraphicsPack, listDrives, engineDataFolder, plain, engine, type Drive, type ImageDownload, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
 import { tileColor } from '../lib/tiles';
 import Stores from './Stores';
 import { setPref, usePrefs, type Motion, type Sky as SkyPref } from '../lib/prefs';
@@ -34,10 +34,13 @@ export default function Panel() {
   const [dragging, setDragging] = useState(false);
   // undefined while checking; false shows the "Get Android" setup in place of Start.
   const [hasEngine, setHasEngine] = useState<boolean>();
+  // What the last Start said, when it failed: the graphics pack can be missing while Android still downloads.
+  const [startError, setStartError] = useState<string>();
 
   const say = useCallback((text: string, bad = false) => {
+    if (bad) text = plain(text);
     setToast({ text, bad });
-    setTimeout(() => setToast(t => (t?.text === text ? undefined : t)), 2600);
+    setTimeout(() => setToast(t => (t?.text === text ? undefined : t)), bad ? 6000 : 2600);
   }, []);
 
   const refresh = useCallback(() => {
@@ -60,10 +63,13 @@ export default function Panel() {
     refresh();
     loadApps();
     engine.settings().then(setSettings).catch(() => {});
-    // Poll gently, and not at all while the window is hidden.
-    const t = setInterval(() => !document.hidden && refresh(), 5000);
-    return () => clearInterval(t);
   }, [refresh, loadApps]);
+  // Poll gently (every 3 s while Android downloads, to move the bar), and not while hidden.
+  const downloading = !!imageDownload(status);
+  useEffect(() => {
+    const t = setInterval(() => !document.hidden && refresh(), downloading ? 3000 : 5000);
+    return () => clearInterval(t);
+  }, [refresh, downloading]);
 
   useEffect(() => {
     if (!inApp) return;
@@ -100,7 +106,12 @@ export default function Panel() {
   useEffect(() => {
     if (!waitingForImage) return;
     const t = setInterval(() => {
-      if (!document.hidden) engine.start().catch(() => {}).finally(refresh);
+      if (!document.hidden)
+        engine
+          .start()
+          .then(() => setStartError(undefined))
+          .catch(e => setStartError(String((e as Error).message ?? e)))
+          .finally(refresh);
     }, 30000);
     return () => clearInterval(t);
   }, [waitingForImage, refresh]);
@@ -114,9 +125,13 @@ export default function Panel() {
       } else {
         setStatus({ state: 'Starting' });
         await engine.start();
+        setStartError(undefined);
       }
     } catch (e) {
-      say(String((e as Error).message ?? e), true);
+      const text = String((e as Error).message ?? e);
+      setStartError(text);
+      // The note under the buttons explains these two; a toast would only repeat it.
+      if (!blocker(text) || blocker(text) === 'other') say(text, true);
     }
     refresh();
   };
@@ -190,7 +205,7 @@ export default function Panel() {
                   }}
                 />
               ) : (
-                <Hero status={status} running={running} power={power} addApp={addApp} openPhone={openPhone} opening={opening} />
+                <Hero status={status} startError={startError} running={running} power={power} addApp={addApp} openPhone={openPhone} opening={opening} />
               )}
               <AppsSheet apps={apps} reload={loadApps} say={say} addApp={addApp} />
             </motion.div>
@@ -264,16 +279,29 @@ function GetAndroid({ done }: { done: () => void }) {
   const busy = !!stage && step?.kind !== 'error' && step?.kind !== 'done';
   const restart = step?.kind === 'done' && step.restart;
 
+  const [drives, setDrives] = useState<Drive[]>();
+  const [drive, setDrive] = useState<string>();
+  useEffect(() => {
+    listDrives().then(list => {
+      setDrives(list);
+      // C: unless it is short of room (Android needs about 3 GB with updates), then the roomiest.
+      const c = list.find(d => d.letter.toUpperCase() === 'C:');
+      const roomiest = [...list].sort((a, b) => b.free_gb - a.free_gb)[0];
+      setDrive((c && c.free_gb >= 8 ? c : roomiest ?? c)?.letter);
+    });
+  }, []);
+
   const go = async () => {
     setStep(undefined);
     setProgress(undefined);
     setStage('finding');
+    const chosen = drive && drive.toUpperCase() !== 'C:' ? drive : undefined;
     await setupEngine(e => {
       setStep(e);
       if (e.kind === 'stage') setStage(e.stage);
       else if (e.kind === 'progress') setProgress(e);
       else if (e.kind === 'done' && !e.restart) done();
-    });
+    }, chosen);
   };
 
   const line =
@@ -300,19 +328,48 @@ function GetAndroid({ done }: { done: () => void }) {
             {step?.kind === 'error' ? 'Try again' : 'Get Android'}
           </button>
         )}
-        {busy && stage === 'downloading' && progress && (
-          <span className="status-chip glass" data-tone="busy">
-            <i />
-            {progress.percent}% · {progress.done_mb.toFixed(0)} of {progress.total_mb.toFixed(0)} MB
-          </span>
-        )}
       </div>
+      {busy && stage === 'downloading' && progress && (
+        <div className="hero-note glass flex-col !items-stretch !gap-2">
+          <div className="flex justify-between text-[13px] font-bold tabular-nums">
+            <span>Downloading the engine</span>
+            <span>{progress.percent}%</span>
+          </div>
+          <div className="bar">
+            <div className="bar-fill" style={{ transform: `scaleX(${Math.max(0.01, progress.percent / 100)})` }} />
+          </div>
+          <div className="text-[12px] tabular-nums" style={{ color: 'var(--muted)' }}>
+            {progress.done_mb.toFixed(0)} of {progress.total_mb.toFixed(0)} MB
+          </div>
+        </div>
+      )}
+      {!busy && !restart && drives && drives.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
+            Put Android on
+          </span>
+          {drives.map(d => (
+            <button
+              key={d.letter}
+              className={`drive-pill glass ${drive === d.letter ? 'on' : ''}`}
+              onClick={() => setDrive(d.letter)}
+              title={`${d.free_gb.toFixed(0)} GB free of ${d.size_gb.toFixed(0)} GB`}
+            >
+              <b>{d.letter}</b> {d.free_gb < 10 ? d.free_gb.toFixed(1) : d.free_gb.toFixed(0)} GB free
+            </button>
+          ))}
+          <span className="text-[12px]" style={{ color: 'var(--muted)' }}>
+            Needs about 3 GB.
+          </span>
+        </div>
+      )}
     </section>
   );
 }
 
 function Hero({
   status,
+  startError,
   running,
   power,
   addApp,
@@ -320,6 +377,7 @@ function Hero({
   opening
 }: {
   status?: Status;
+  startError?: string;
   running: boolean;
   power: () => void;
   addApp: () => void;
@@ -362,56 +420,101 @@ function Hero({
           {opening}
         </p>
       ) : (
-        status?.state !== 'Active' && (status?.problem || status?.last_reason) && <BlockerNote reason={(status?.problem || status?.last_reason)!} />
+        !running && <Notes status={status} startError={startError} />
       )}
     </section>
   );
 }
 
-/** Why Android won't start, in plain words, with the fix as a button when Kite has one. */
-function BlockerNote({ reason }: { reason: string }) {
-  const kind = blocker(reason);
-  const [step, setStep] = useState<'idle' | 'busy' | 'installed' | 'store'>('idle');
-  if (kind === 'graphics') {
-    return (
-      <motion.div className="hero-note glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
-        <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-bold">Your PC needs a free graphics pack</div>
-          <div className="mt-0.5 text-[12.5px] leading-snug" style={{ color: 'var(--muted)' }}>
-            {step === 'installed'
-              ? 'Installed. Sign out of Windows and back in, then click Start Android.'
-              : step === 'store'
-                ? 'Click Get in the Microsoft Store, then sign out of Windows and back in.'
-                : "Your graphics driver can't draw Android yet. Microsoft's Vulkan Compatibility Pack fixes it (works even without a graphics card)."}
-          </div>
-        </div>
-        {(step === 'idle' || step === 'busy') && (
-          <button
-            className="btn btn-primary shrink-0"
-            disabled={step === 'busy'}
-            onClick={async () => {
-              setStep('busy');
-              setStep(await installGraphicsPack());
-            }}
-          >
-            {step === 'busy' ? <><KiteLoader /> Installing</> : 'Install pack'}
-          </button>
-        )}
-      </motion.div>
-    );
-  }
-  if (kind === 'no-image') {
-    return (
-      <div className="hero-note glass">
-        <KiteLoader />
-        <div className="text-[13px] font-semibold">Downloading Android (about 1.5 GB). Kite starts it by itself when it's ready.</div>
-      </div>
-    );
-  }
+/** Why Android isn't running yet: the download with its progress, then what blocks the start. */
+function Notes({ status, startError }: { status?: Status; startError?: string }) {
+  const reason = status?.problem || status?.last_reason || undefined;
+  const download = imageDownload(status);
+  const graphics = blocker(startError) === 'graphics' || blocker(reason) === 'graphics';
+  const waiting = !download && (blocker(reason) === 'no-image' || blocker(startError) === 'no-image');
+  const other = [reason, startError].find(r => r && blocker(r) === 'other');
   return (
-    <div className="hero-note glass" title={reason}>
-      <div className="hero-note-text text-[13px] font-medium">{plain(reason)}</div>
+    <>
+      {download ? <DownloadNote d={download} /> : waiting ? (
+        <div className="hero-note glass">
+          <KiteLoader />
+          <div className="text-[13px] font-semibold">Getting Android ready to download…</div>
+        </div>
+      ) : null}
+      {graphics ? <GraphicsNote /> : other && !download && !waiting ? (
+        <div className="hero-note glass" title={other}>
+          <div className="hero-note-text text-[13px] font-medium">{plain(other)}</div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+const mb = (gb: number) => (gb >= 1 ? `${gb.toFixed(2)} GB` : `${Math.round(gb * 1000)} MB`);
+
+/** Android's first download: a bar, how much is done, the speed and the time left. */
+function DownloadNote({ d }: { d: ImageDownload }) {
+  const last = useRef<{ gb: number; t: number } | undefined>(undefined);
+  const [speed, setSpeed] = useState<number>(); // MB/s, smoothed
+  useEffect(() => {
+    const now = Date.now();
+    const prev = last.current;
+    if (prev && d.doneGb > prev.gb && now > prev.t) {
+      const s = ((d.doneGb - prev.gb) * 1000) / ((now - prev.t) / 1000);
+      setSpeed(v => (v === undefined ? s : v * 0.7 + s * 0.3));
+    }
+    if (!prev || d.doneGb !== prev.gb) last.current = { gb: d.doneGb, t: now };
+  }, [d.doneGb]);
+  const left = speed && speed > 0 ? ((d.totalGb - d.doneGb) * 1000) / speed : undefined;
+  const eta = left === undefined ? '' : left < 60 ? 'under a minute left' : `about ${Math.round(left / 60)} min left`;
+  return (
+    <div className="hero-note glass flex-col !items-stretch !gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="text-[13.5px] font-bold">Downloading Android {d.version.split('.')[0]}</div>
+        <div className="text-[13px] font-bold tabular-nums">{d.percent}%</div>
+      </div>
+      <div className="bar">
+        <div className="bar-fill" style={{ transform: `scaleX(${Math.max(0.01, d.percent / 100)})` }} />
+      </div>
+      <div className="flex justify-between gap-3 text-[12px] tabular-nums" style={{ color: 'var(--muted)' }}>
+        <span>
+          {mb(d.doneGb)} of {mb(d.totalGb)}
+          {speed ? ` · ${speed.toFixed(1)} MB/s` : ''}
+        </span>
+        <span>{eta || 'One time only. Kite starts Android when it is done.'}</span>
+      </div>
     </div>
+  );
+}
+
+/** The free graphics pack, with a button that installs it. */
+function GraphicsNote() {
+  const [step, setStep] = useState<'idle' | 'busy' | 'installed' | 'store'>('idle');
+  return (
+    <motion.div className="hero-note glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-bold">Your PC needs a free graphics pack</div>
+        <div className="mt-0.5 text-[12.5px] leading-snug" style={{ color: 'var(--muted)' }}>
+          {step === 'installed'
+            ? 'Installed. Sign out of Windows and back in, then click Start Android.'
+            : step === 'store'
+              ? 'Click Get in the Microsoft Store, then sign out of Windows and back in.'
+              : "Your graphics can't draw Android yet. Microsoft's Vulkan Compatibility Pack fixes it, even on old or no graphics cards."}
+        </div>
+      </div>
+      {(step === 'idle' || step === 'busy') && (
+        <button
+          className="btn btn-primary shrink-0"
+          disabled={step === 'busy'}
+          onClick={async () => {
+            setStep('busy');
+            setStep(await installGraphicsPack());
+          }}
+        >
+          {step === 'busy' ? <><KiteLoader /> Installing</> : 'Install pack'}
+        </button>
+      )}
+    </motion.div>
   );
 }
 
@@ -685,6 +788,8 @@ function SettingsSheet({ settings: s, change }: { settings?: Settings; change: (
               </Row>
             </Group>
 
+            <StorageGroup />
+
             <Group title="Developers">
               <Row title="adb" hint={s.developer_mode ? `adb connect ${s.adb_address ?? '127.0.0.1:58526'}` : 'Lets adb and Android Studio reach Android.'}>
                 <Toggle label="adb" on={s.developer_mode} onChange={v => change('developer-mode', onOff(v), { developer_mode: v }, v ? 'adb on' : 'adb off')} />
@@ -694,6 +799,26 @@ function SettingsSheet({ settings: s, change }: { settings?: Settings; change: (
         )}
       </div>
     </section>
+  );
+}
+
+/** Where Android's files are, and how to put them on another drive. */
+function StorageGroup() {
+  const [folder, setFolder] = useState<string>();
+  useEffect(() => {
+    engineDataFolder().then(setFolder);
+  }, []);
+  return (
+    <Group title="Storage">
+      <Row
+        title="Android system"
+        hint="To move it to another drive: uninstall “Desktop Subsystem for Android” in Windows Settings › Apps (your apps and their data stay), then click Get Android and pick the drive."
+      >
+        <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: 'var(--muted)' }}>
+          {folder ?? '…'}
+        </span>
+      </Row>
+    </Group>
   );
 }
 
