@@ -53,6 +53,16 @@ export type ApkInfo = {
   abis?: string[];
 };
 
+export type Gapps = {
+  installed: boolean;
+  reinstall_needed: boolean;
+  restart_needed: boolean;
+  android?: { installed: boolean; active: boolean; device_id?: string } | null;
+  registration_url: string;
+};
+
+export type Store = { id: string; name: string; package: string; installed: boolean; version: string };
+
 export type InstallEvent =
   | { kind: 'stage'; stage: 'starting' | 'sending' | 'installing' | string }
   | { kind: 'progress'; percent: number }
@@ -94,7 +104,16 @@ export const engine = {
   settings: () => dsaJson<Settings>(['settings']),
   set: (name: string, value: string) => dsaRun(['settings', 'set', name, value]),
   apkInfo: (file: string) => dsaJson<ApkInfo>(['apk-info', file]),
-  memory: () => dsaJson<any>(['memory'])
+  memory: () => dsaJson<any>(['memory']),
+  gapps: () => dsaJson<Gapps>(['gapps', 'status']),
+  gappsInstall: () => dsaRun(['gapps', 'install']),
+  gappsRemove: () => dsaRun(['gapps', 'remove']),
+  stores: () => dsaJson<{ stores: Store[] }>(['stores', 'status']).then(r => r.stores),
+  storeInstall: (id: string) => dsaRun(['stores', 'install', id]),
+  restart: async () => {
+    await dsaRun(['stop', '--wait']);
+    await dsaRun(['start']);
+  }
 };
 
 /** Installs `file`, calling `on` for each step until it is done or refused. */
@@ -204,6 +223,50 @@ export async function windowControl(action: 'close' | 'minimize' | 'maximize') {
   else await w.toggleMaximize();
 }
 
+export async function openUrl(url: string) {
+  if (!inApp) return void window.open(url, '_blank');
+  await invoke('open_url', { url });
+}
+
+/** What stops Android from starting, sorted so Kite can offer the fix. */
+export type Blocker = 'no-image' | 'graphics' | 'other';
+
+export function blocker(reason?: string | null): Blocker | undefined {
+  if (!reason) return undefined;
+  if (/no Android image is installed yet/i.test(reason)) return 'no-image';
+  if (/Vulkan|Compatibility Pack|nothing to draw on/i.test(reason)) return 'graphics';
+  return 'other';
+}
+
+/** The engine's message without its `dsa: the DSA service:` prefixes, in plain words when Kite knows it. */
+export function plain(message: string): string {
+  const m = message.replace(/^(dsa:\s*)?(the DSA service:\s*)?/i, '').trim();
+  switch (blocker(m)) {
+    case 'no-image':
+      return 'Android is still downloading. Kite starts it when it is ready.';
+    case 'graphics':
+      return "Your PC needs Microsoft's free graphics pack to show Android.";
+  }
+  return m.charAt(0).toUpperCase() + m.slice(1);
+}
+
+export const GRAPHICS_PACK_PAGE = 'https://apps.microsoft.com/detail/9NQPSL29BFFF';
+
+/** Installs the graphics pack with winget; opens its Store page when that can't. */
+export async function installGraphicsPack(): Promise<'installed' | 'store'> {
+  if (!inApp) {
+    await sleep(800);
+    return 'installed';
+  }
+  try {
+    await invoke('install_graphics_pack', {});
+    return 'installed';
+  } catch {
+    await openUrl(GRAPHICS_PACK_PAGE);
+    return 'store';
+  }
+}
+
 export function iconSrc(png?: string) {
   return png ? `data:image/png;base64,${png}` : undefined;
 }
@@ -245,7 +308,7 @@ export function reasonText(reason: string) {
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-const firstLine = (s: string) => s.trim().split('\n')[0];
+const firstLine = (s: string) => plain(s.trim().split('\n')[0]);
 
 // ---- sample data for the design preview ---------------------------------------------------
 
@@ -255,8 +318,18 @@ async function mock<T>(args: string[]): Promise<T> {
   await sleep(250);
   const params = new URLSearchParams(location.search);
   switch (args[0]) {
-    case 'status':
+    case 'status': {
+      const demo = params.get('demo');
+      if (demo === 'gpu')
+        return {
+          state: 'Stopped',
+          last_reason:
+            'the DSA service: Android is not started because it would have nothing to draw on: no GPU has a Vulkan driver DSA can use'
+        } as T;
+      if (demo === 'noimage')
+        return { state: 'Stopped', last_reason: 'no Android image is installed yet; the service downloads one after installation' } as T;
       return { state: 'Active' } as T;
+    }
     case 'apps':
       return {
         apps: [
@@ -293,6 +366,22 @@ async function mock<T>(args: string[]): Promise<T> {
         install: already ? 'reinstall' : 'new'
       } as T;
     }
+    case 'gapps':
+      return {
+        installed: params.get('demo') === 'play',
+        reinstall_needed: false,
+        restart_needed: false,
+        android: { installed: true, active: true, device_id: '3a1f9c0d2b7e4410' },
+        registration_url: 'https://www.google.com/android/uncertified/'
+      } as T;
+    case 'stores':
+      return {
+        stores: [
+          { id: 'aurora', name: 'Aurora Store', package: 'com.aurora.store', installed: false, version: '' },
+          { id: 'fdroid', name: 'F-Droid', package: 'org.fdroid.fdroid', installed: true, version: '1.21' },
+          { id: 'onestore', name: 'ONE store', package: 'com.skt.skaf.A000Z00040', installed: false, version: '' }
+        ]
+      } as T;
     case 'memory':
       return { guest: { mem_total_kb: 1_048_576, mem_free_kb: 402_000 } } as T;
   }

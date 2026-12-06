@@ -160,7 +160,7 @@ export default function Installer({ file }: { file: string }) {
             <>
             <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-20 flex h-[46px] items-start justify-between pl-4">
               <div data-tauri-drag-region className="brand mt-3.5">
-                <img src="/kite.svg" className="h-5 w-5" alt="" />
+                <img src="/app-icon.svg" className="h-5 w-5" alt="" />
                 Kite
               </div>
               <button className="win-btn win-btn-close" onClick={() => windowControl('close')} aria-label="Close">

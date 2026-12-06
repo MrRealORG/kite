@@ -5,11 +5,13 @@ import Sky from '../components/Sky';
 import ChromeText from '../components/ChromeText';
 import { KiteLoader, Segmented, Toggle } from '../components/ui/controls';
 import { IconClose, IconFull, IconGear, IconMax, IconMin, IconMore, IconPlay, IconPlus, IconPower, IconSearch, IconShortcut, IconTrash, IconUpload, IconWindow } from '../components/ui/icons';
-import { LAUNCHER, engine, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
+import { LAUNCHER, blocker, installGraphicsPack, plain, engine, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
 import { tileColor } from '../lib/tiles';
+import Stores from './Stores';
 import { setPref, usePrefs, type Motion, type Sky as SkyPref } from '../lib/prefs';
 
-type Tab = 'apps' | 'settings';
+type Tab = 'apps' | 'store' | 'settings';
+const TAB_LABEL: Record<Tab, string> = { apps: 'Apps', store: 'Get apps', settings: 'Settings' };
 
 const STATE_TEXT: Record<string, { label: string; tone: string }> = {
   Active: { label: 'Android is running', tone: 'ok' },
@@ -93,6 +95,16 @@ export default function Panel() {
     [say]
   );
 
+  // While the engine downloads its first Android image, try starting again every 30 s.
+  const waitingForImage = blocker(status?.problem || status?.last_reason) === 'no-image' && status?.state === 'Stopped';
+  useEffect(() => {
+    if (!waitingForImage) return;
+    const t = setInterval(() => {
+      if (!document.hidden) engine.start().catch(() => {}).finally(refresh);
+    }, 30000);
+    return () => clearInterval(t);
+  }, [waitingForImage, refresh]);
+
   const running = !!status && ['Active', 'Dozing', 'Frozen', 'Starting'].includes(status.state);
   const power = async () => {
     try {
@@ -139,14 +151,14 @@ export default function Panel() {
 
       <header data-tauri-drag-region className="topbar">
         <div data-tauri-drag-region className="brand">
-          <img src="/kite.svg" className="h-[22px] w-[22px]" alt="" />
+          <img src="/app-icon.svg" className="h-[22px] w-[22px] rounded-[6px]" alt="" />
           Kite
         </div>
         <nav className="tabs glass" role="tablist">
-          {(['apps', 'settings'] as Tab[]).map(t => (
+          {(['apps', 'store', 'settings'] as Tab[]).map(t => (
             <button key={t} role="tab" aria-selected={tab === t} className="tab" onClick={() => setTab(t)}>
               {tab === t && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ duration: 0.35, ease }} />}
-              <span className="relative">{t === 'apps' ? 'Apps' : 'Settings'}</span>
+              <span className="relative">{TAB_LABEL[t]}</span>
             </button>
           ))}
         </nav>
@@ -181,6 +193,17 @@ export default function Panel() {
                 <Hero status={status} running={running} power={power} addApp={addApp} openPhone={openPhone} opening={opening} />
               )}
               <AppsSheet apps={apps} reload={loadApps} say={say} addApp={addApp} />
+            </motion.div>
+          ) : tab === 'store' ? (
+            <motion.div
+              key="store"
+              className="flex min-h-0 flex-1 flex-col px-[18px] pb-[18px]"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.3, ease }}
+            >
+              <Stores say={say} reloadApps={loadApps} />
             </motion.div>
           ) : (
             <motion.div
@@ -338,12 +361,57 @@ function Hero({
         <p className="hero-sub mt-2" style={{ fontSize: 13 }}>
           {opening}
         </p>
-      ) : status?.state !== 'Active' && (status?.problem || status?.last_reason) && (
-        <p className="hero-sub mt-2" style={{ fontSize: 13 }}>
-          {status?.problem || status?.last_reason}
-        </p>
+      ) : (
+        status?.state !== 'Active' && (status?.problem || status?.last_reason) && <BlockerNote reason={(status?.problem || status?.last_reason)!} />
       )}
     </section>
+  );
+}
+
+/** Why Android won't start, in plain words, with the fix as a button when Kite has one. */
+function BlockerNote({ reason }: { reason: string }) {
+  const kind = blocker(reason);
+  const [step, setStep] = useState<'idle' | 'busy' | 'installed' | 'store'>('idle');
+  if (kind === 'graphics') {
+    return (
+      <motion.div className="hero-note glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
+        <div className="min-w-0 flex-1">
+          <div className="text-[13.5px] font-bold">Your PC needs a free graphics pack</div>
+          <div className="mt-0.5 text-[12.5px] leading-snug" style={{ color: 'var(--muted)' }}>
+            {step === 'installed'
+              ? 'Installed. Sign out of Windows and back in, then click Start Android.'
+              : step === 'store'
+                ? 'Click Get in the Microsoft Store, then sign out of Windows and back in.'
+                : "Your graphics driver can't draw Android yet. Microsoft's Vulkan Compatibility Pack fixes it (works even without a graphics card)."}
+          </div>
+        </div>
+        {(step === 'idle' || step === 'busy') && (
+          <button
+            className="btn btn-primary shrink-0"
+            disabled={step === 'busy'}
+            onClick={async () => {
+              setStep('busy');
+              setStep(await installGraphicsPack());
+            }}
+          >
+            {step === 'busy' ? <><KiteLoader /> Installing</> : 'Install pack'}
+          </button>
+        )}
+      </motion.div>
+    );
+  }
+  if (kind === 'no-image') {
+    return (
+      <div className="hero-note glass">
+        <KiteLoader />
+        <div className="text-[13px] font-semibold">Downloading Android (about 1.5 GB). Kite starts it by itself when it's ready.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="hero-note glass" title={reason}>
+      <div className="hero-note-text text-[13px] font-medium">{plain(reason)}</div>
+    </div>
   );
 }
 
@@ -417,7 +485,14 @@ function AppsSheet({ apps, reload, say, addApp }: { apps?: App[]; reload: () => 
       </div>
       <div className="sheet-body">
         {!apps ? (
-          <div className="flex items-center gap-3 p-4" style={{ color: 'var(--muted)' }}><KiteLoader /> Loading your apps…</div>
+          <div className="app-grid" aria-label="Loading your apps">
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="app">
+                <div className="skel skel-icon" />
+                <div className="skel skel-line" />
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="app-grid">
             {shown.map((a, i) => (

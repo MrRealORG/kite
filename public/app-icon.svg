@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f7fd6"/>
+      <stop offset="0.62" stop-color="#6db4f0"/>
+      <stop offset="1" stop-color="#cfe9ff"/>
+    </linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#16a34a"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde047"/><stop offset="1" stop-color="#f5b30b"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#f08a0c"/></linearGradient>
+    <linearGradient id="d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c55e"/><stop offset="1" stop-color="#0f7a37"/></linearGradient>
+    <clipPath id="sq"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#sq)">
+    <rect width="1024" height="1024" fill="url(#sky)"/>
+    <g fill="#fff">
+      <ellipse cx="170" cy="930" rx="260" ry="150" opacity="0.95"/>
+      <ellipse cx="470" cy="985" rx="300" ry="140" opacity="0.95"/>
+      <ellipse cx="860" cy="920" rx="280" ry="170" opacity="0.95"/>
+      <ellipse cx="660" cy="880" rx="150" ry="110" opacity="0.95"/>
+      <ellipse cx="330" cy="860" rx="130" ry="95" opacity="0.95"/>
+    </g>
+    <path d="M520 690 C 470 760, 610 790, 548 860 S 500 960, 560 1010" fill="none" stroke="#173a5e" stroke-width="16" stroke-linecap="round"/>
+    <g transform="rotate(-8 520 690)">
+      <path d="M530 740 l-40 -22 l6 44 z" fill="#ef4444"/>
+      <path d="M530 740 l42 -16 l-10 42 z" fill="#ef4444"/>
+    </g>
+    <g transform="rotate(-6 540 840)">
+      <path d="M548 846 l-40 -22 l6 44 z" fill="#facc15"/>
+      <path d="M548 846 l42 -16 l-10 42 z" fill="#facc15"/>
+    </g>
+    <g transform="translate(512 400) scale(1.18) translate(-512 -400) rotate(-14 512 420)">
+      <path d="M512 130 L512 470 L300 400 Z" fill="url(#a)"/>
+      <path d="M512 130 L724 400 L512 470 Z" fill="url(#b)"/>
+      <path d="M300 400 L512 470 L512 700 Z" fill="url(#c)"/>
+      <path d="M724 400 L512 700 L512 470 Z" fill="url(#d)"/>
+      <path d="M512 130 L724 400 L512 700 L300 400 Z" fill="none" stroke="#173a5e" stroke-width="18" stroke-linejoin="round"/>
+      <path d="M512 130 V700 M300 400 L724 400" fill="none" stroke="#173a5e" stroke-width="12" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

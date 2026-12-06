@@ -281,6 +281,56 @@ fn get_engine(emit: &dyn Fn(SetupEvent)) -> Result<bool, String> {
     }
 }
 
+/// Installs Microsoft's "OpenCL, OpenGL, and Vulkan Compatibility Pack" with winget. It carries
+/// Dozen (Vulkan on Direct3D 12), which the engine draws Android with on PCs whose GPU driver has
+/// no Vulkan, or no GPU at all (then Windows' software renderer draws). Fails when winget is
+/// missing (older Windows 10); Kite then opens the Store page instead.
+#[tauri::command]
+async fn install_graphics_pack() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut command = Command::new("winget");
+        command.args([
+            "install",
+            "--id",
+            "Microsoft.OpenCLGLVulkanCompatibilityPack",
+            "--exact",
+            "--silent",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let out = command
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("winget is not on this PC: {e}"))?;
+        // 0x8A15002B: already installed and no newer version.
+        match out.status.code() {
+            Some(0) | Some(-1978335189) => Ok(()),
+            _ => Err(format!(
+                "winget could not install it: {}",
+                String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or("").trim()
+            )),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens an https page in the user's browser (Google's page for registering the device).
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only https pages open.".into());
+    }
+    let mut command = Command::new("explorer.exe");
+    command.arg(&url);
+    command.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// The home screen "Open Android" shows: Fossify Launcher (GPL-3.0, about 5 MB, a plain grid of
 /// apps), downloaded from F-Droid the first time. The engine's Android has no home screen of its
 /// own; each app opens as a window.
@@ -592,7 +642,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             open_for(app, &args);
         }))
-        .invoke_handler(tauri::generate_handler![dsa, engine_installed, setup_engine, fetch_launcher, install_apk, open_panel, open_installer, pick_apk])
+        .invoke_handler(tauri::generate_handler![dsa, engine_installed, setup_engine, fetch_launcher, open_url, install_graphics_pack, install_apk, open_panel, open_installer, pick_apk])
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             open_for(app.handle(), &args);
