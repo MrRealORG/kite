@@ -89,6 +89,8 @@ export const engine = {
   apps: () => dsaJson<{ apps: App[] }>(['apps', 'list']).then(r => r.apps),
   launch: (pkg: string) => dsaRun(['launch', pkg, '--wait-first-frame']),
   uninstall: (pkg: string) => dsaRun(['apps', 'uninstall', pkg]),
+  shortcut: (pkg: string) => dsaRun(['apps', 'desktop-shortcut', pkg]),
+  appSettings: (pkg: string) => dsaRun(['apps', 'settings', pkg]),
   settings: () => dsaJson<Settings>(['settings']),
   set: (name: string, value: string) => dsaRun(['settings', 'set', name, value]),
   apkInfo: (file: string) => dsaJson<ApkInfo>(['apk-info', file]),
@@ -112,6 +114,69 @@ export async function installApk(file: string, on: (e: InstallEvent) => void): P
     });
   });
   unlisten?.();
+}
+
+export type SetupEvent =
+  | { kind: 'stage'; stage: 'finding' | 'downloading' | 'checking' | 'installing' | string }
+  | { kind: 'progress'; percent: number; done_mb: number; total_mb: number }
+  | { kind: 'done'; restart: boolean }
+  | { kind: 'error'; message: string };
+
+/** Whether the Android engine is installed on this PC. */
+export async function engineInstalled(): Promise<boolean> {
+  if (!inApp) return !new URLSearchParams(location.search).has('noengine');
+  return invoke<boolean>('engine_installed', {});
+}
+
+/** Downloads and installs the Android engine (it then downloads Android itself). */
+export async function setupEngine(on: (e: SetupEvent) => void): Promise<void> {
+  if (!inApp) {
+    on({ kind: 'stage', stage: 'downloading' });
+    for (let p = 0; p <= 100; p += 10) {
+      on({ kind: 'progress', percent: p, done_mb: p * 0.9, total_mb: 90 });
+      await sleep(150);
+    }
+    on({ kind: 'stage', stage: 'installing' });
+    await sleep(600);
+    on({ kind: 'done', restart: false });
+    return;
+  }
+  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+  const win = getCurrentWebviewWindow();
+  let unlisten: UnlistenFn | undefined;
+  await new Promise<void>(async resolve => {
+    unlisten = await win.listen<SetupEvent>('kite://setup', ({ payload }) => {
+      on(payload);
+      if (payload.kind === 'done' || payload.kind === 'error') resolve();
+    });
+    invoke('setup_engine', {}).catch(e => {
+      on({ kind: 'error', message: String(e) });
+      resolve();
+    });
+  });
+  unlisten?.();
+}
+
+/** The home screen app "Open Android" shows (Fossify Launcher, from F-Droid). */
+export const LAUNCHER = 'org.fossify.home';
+
+/**
+ * Opens the whole Android screen: installs the small home screen app the first time,
+ * then opens it in a window. `on` gets a line for each step.
+ */
+export async function openAndroid(installed: boolean, on: (line: string) => void): Promise<void> {
+  if (!installed) {
+    on('Getting the home screen (about 5 MB)…');
+    const file = inApp ? await invoke<string>('fetch_launcher', {}) : 'launcher.apk';
+    on('Installing the home screen…');
+    let failed: string | undefined;
+    await installApk(file, e => {
+      if (e.kind === 'error') failed = e.message;
+    });
+    if (failed) throw new Error(failed);
+  }
+  on('Opening Android…');
+  await engine.launch(LAUNCHER);
 }
 
 export async function openPanel() {

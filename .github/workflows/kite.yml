@@ -30,6 +30,8 @@ jobs:
         run: npm ci
       - name: Icons from the Kite logo
         run: npx tauri icon public/kite.svg
+      - name: Build the UI (the Rust side embeds it, so it must exist first)
+        run: npm run build
       - name: Unit tests (Rust side)
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build

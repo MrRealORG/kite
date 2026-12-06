@@ -4,8 +4,8 @@ import KiteScene from '../components/KiteScene';
 import Sky from '../components/Sky';
 import ChromeText from '../components/ChromeText';
 import { KiteLoader, Segmented, Toggle } from '../components/ui/controls';
-import { IconClose, IconFull, IconMax, IconMin, IconPlus, IconPower, IconSearch, IconTrash, IconUpload, IconWindow } from '../components/ui/icons';
-import { engine, iconSrc, inApp, openInstaller, pickApk, windowControl, type App, type Settings, type Status } from '../lib/dsa';
+import { IconClose, IconFull, IconGear, IconMax, IconMin, IconMore, IconPlay, IconPlus, IconPower, IconSearch, IconShortcut, IconTrash, IconUpload, IconWindow } from '../components/ui/icons';
+import { LAUNCHER, engine, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
 import { tileColor } from '../lib/tiles';
 import { setPref, usePrefs, type Motion, type Sky as SkyPref } from '../lib/prefs';
 
@@ -30,6 +30,8 @@ export default function Panel() {
   const [settings, setSettings] = useState<Settings>();
   const [toast, setToast] = useState<{ text: string; bad?: boolean }>();
   const [dragging, setDragging] = useState(false);
+  // undefined while checking; false shows the "Get Android" setup in place of Start.
+  const [hasEngine, setHasEngine] = useState<boolean>();
 
   const say = useCallback((text: string, bad = false) => {
     setToast({ text, bad });
@@ -37,7 +39,16 @@ export default function Panel() {
   }, []);
 
   const refresh = useCallback(() => {
-    engine.status().then(setStatus).catch(() => setStatus({ state: 'Stopped' }));
+    engine
+      .status()
+      .then(s => {
+        setStatus(s);
+        setHasEngine(true);
+      })
+      .catch(() => {
+        setStatus({ state: 'Stopped' });
+        engineInstalled().then(setHasEngine).catch(() => setHasEngine(false));
+      });
   }, []);
   const loadApps = useCallback(() => {
     engine.apps().then(setApps).catch(() => setApps([]));
@@ -98,6 +109,19 @@ export default function Panel() {
     refresh();
   };
 
+  const [opening, setOpening] = useState<string>();
+  const openPhone = async () => {
+    if (opening) return;
+    try {
+      await openAndroid(!!apps?.some(a => a.package === LAUNCHER), setOpening);
+      loadApps();
+      refresh();
+    } catch (e) {
+      say(String((e as Error).message ?? e), true);
+    }
+    setOpening(undefined);
+  };
+
   const addApp = async () => {
     const file = await pickApk();
     if (file) openInstaller(file).catch(e => say(String(e), true));
@@ -144,7 +168,18 @@ export default function Panel() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.3, ease }}
             >
-              <Hero status={status} running={running} power={power} addApp={addApp} />
+              {hasEngine === false ? (
+                <GetAndroid
+                  done={() => {
+                    setHasEngine(true);
+                    setStatus({ state: 'Starting' });
+                    engine.start().catch(e => say(String((e as Error).message ?? e), true)).finally(refresh);
+                    loadApps();
+                  }}
+                />
+              ) : (
+                <Hero status={status} running={running} power={power} addApp={addApp} openPhone={openPhone} opening={opening} />
+              )}
               <AppsSheet apps={apps} reload={loadApps} say={say} addApp={addApp} />
             </motion.div>
           ) : (
@@ -192,7 +227,82 @@ export default function Panel() {
   );
 }
 
-function Hero({ status, running, power, addApp }: { status?: Status; running: boolean; power: () => void; addApp: () => void }) {
+const SETUP_TEXT: Record<string, string> = {
+  finding: 'Finding the latest Android engine…',
+  downloading: 'Downloading the Android engine…',
+  checking: 'Checking the download…',
+  installing: 'Installing. Click Yes if Windows asks.'
+};
+
+function GetAndroid({ done }: { done: () => void }) {
+  const [step, setStep] = useState<SetupEvent>();
+  const [stage, setStage] = useState<string>();
+  const [progress, setProgress] = useState<{ percent: number; done_mb: number; total_mb: number }>();
+  const busy = !!stage && step?.kind !== 'error' && step?.kind !== 'done';
+  const restart = step?.kind === 'done' && step.restart;
+
+  const go = async () => {
+    setStep(undefined);
+    setProgress(undefined);
+    setStage('finding');
+    await setupEngine(e => {
+      setStep(e);
+      if (e.kind === 'stage') setStage(e.stage);
+      else if (e.kind === 'progress') setProgress(e);
+      else if (e.kind === 'done' && !e.restart) done();
+    });
+  };
+
+  const line =
+    step?.kind === 'error'
+      ? step.message
+      : restart
+        ? 'Installed. Restart your PC to turn on virtualization, then open Kite again.'
+        : stage
+          ? SETUP_TEXT[stage] ?? 'Working…'
+          : 'Android is not on this PC yet. One click downloads it, then Android downloads its own system the first time it starts.';
+
+  return (
+    <section className="hero">
+      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease }}>
+        <ChromeText text="KITE" size={78} />
+      </motion.div>
+      <p className="hero-sub" style={step?.kind === 'error' ? { color: '#ef4444' } : undefined}>
+        {line}
+      </p>
+      <div className="mt-4 flex items-center gap-2.5">
+        {!restart && (
+          <button className="btn btn-big btn-primary" onClick={go} disabled={busy}>
+            {busy ? <KiteLoader /> : <IconPower className="h-[18px] w-[18px]" />}
+            {step?.kind === 'error' ? 'Try again' : 'Get Android'}
+          </button>
+        )}
+        {busy && stage === 'downloading' && progress && (
+          <span className="status-chip glass" data-tone="busy">
+            <i />
+            {progress.percent}% · {progress.done_mb.toFixed(0)} of {progress.total_mb.toFixed(0)} MB
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Hero({
+  status,
+  running,
+  power,
+  addApp,
+  openPhone,
+  opening
+}: {
+  status?: Status;
+  running: boolean;
+  power: () => void;
+  addApp: () => void;
+  openPhone: () => void;
+  opening?: string;
+}) {
   const state = status ? STATE_TEXT[status.state] ?? STATE_TEXT.Stopped : undefined;
   const busy = status?.state === 'Starting' || status?.state === 'Stopping';
   return (
@@ -213,6 +323,9 @@ function Hero({ status, running, power, addApp }: { status?: Status; running: bo
           {busy ? <KiteLoader /> : <IconPower className="h-[18px] w-[18px]" />}
           {running ? 'Stop' : 'Start Android'}
         </button>
+        <button className="btn btn-big btn-glass glass" onClick={openPhone} disabled={!!opening} title="The whole Android screen, with all your apps">
+          {opening ? <KiteLoader /> : <IconWindow className="h-[18px] w-[18px]" />} Open Android
+        </button>
         <button className="btn btn-big btn-glass glass" onClick={addApp}>
           <IconPlus className="h-[18px] w-[18px]" /> Add app
         </button>
@@ -221,6 +334,15 @@ function Hero({ status, running, power, addApp }: { status?: Status; running: bo
           {state?.label ?? 'Checking…'}
         </span>
       </motion.div>
+      {opening ? (
+        <p className="hero-sub mt-2" style={{ fontSize: 13 }}>
+          {opening}
+        </p>
+      ) : status?.state !== 'Active' && (status?.problem || status?.last_reason) && (
+        <p className="hero-sub mt-2" style={{ fontSize: 13 }}>
+          {status?.problem || status?.last_reason}
+        </p>
+      )}
     </section>
   );
 }
@@ -239,6 +361,22 @@ function AppsSheet({ apps, reload, say, addApp }: { apps?: App[]; reload: () => 
   const [query, setQuery] = useState('');
   const [opening, setOpening] = useState<string>();
   const [confirm, setConfirm] = useState<string>();
+  const [menu, setMenu] = useState<string>();
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => (setMenu(undefined), setConfirm(undefined));
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [menu]);
+  const act = async (_a: App, run: () => Promise<void>, ok: string) => {
+    setMenu(undefined);
+    try {
+      await run();
+      say(ok);
+    } catch (e) {
+      say(String((e as Error).message ?? e), true);
+    }
+  };
   const shown = useMemo(() => (apps ?? []).filter(a => (a.label + a.package).toLowerCase().includes(query.toLowerCase())), [apps, query]);
 
   const launch = async (a: App) => {
@@ -290,7 +428,7 @@ function AppsSheet({ apps, reload, say, addApp }: { apps?: App[]; reload: () => 
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.35, delay: 0.25 + Math.min(i, 14) * 0.03, ease }}
               >
-                <button className="flex w-full flex-col items-center" onClick={() => launch(a)} onContextMenu={e => (e.preventDefault(), setConfirm(a.package))} title={`Open ${a.label}`}>
+                <button className="flex w-full flex-col items-center" onClick={() => launch(a)} onContextMenu={e => (e.preventDefault(), e.stopPropagation(), setConfirm(undefined), setMenu(a.package))} title={`Open ${a.label}`}>
                   <div className="relative">
                     <AppIcon app={a} />
                     {opening === a.package && (
@@ -300,15 +438,27 @@ function AppsSheet({ apps, reload, say, addApp }: { apps?: App[]; reload: () => 
                   <div className="app-name">{a.label}</div>
                   <div className="app-ver">{a.version_name ? `v${a.version_name}` : ' '}</div>
                 </button>
-                <div className="app-menu">
-                  {confirm === a.package ? (
-                    <button className="mini-btn mini-btn-sure" onClick={() => remove(a)}>Remove?</button>
-                  ) : (
-                    <button className="mini-btn" onClick={() => setConfirm(a.package)} aria-label={`Remove ${a.label}`}>
-                      <IconTrash className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                <div className="app-menu" data-open={menu === a.package}>
+                  <button
+                    className="mini-btn"
+                    onClick={e => (e.stopPropagation(), setConfirm(undefined), setMenu(menu === a.package ? undefined : a.package))}
+                    aria-label={`More for ${a.label}`}
+                  >
+                    <IconMore className="h-4 w-4" />
+                  </button>
                 </div>
+                {menu === a.package && (
+                  <div className="app-pop glass" onClick={e => e.stopPropagation()}>
+                    <button onClick={() => (setMenu(undefined), launch(a))}><IconPlay className="h-4 w-4" /> Open</button>
+                    <button onClick={() => act(a, () => engine.shortcut(a.package), `${a.label} is on your desktop`)}><IconShortcut className="h-4 w-4" /> Desktop shortcut</button>
+                    <button onClick={() => act(a, () => engine.appSettings(a.package), `${a.label} settings opened`)}><IconGear className="h-4 w-4" /> App settings</button>
+                    {confirm === a.package ? (
+                      <button className="pop-danger" onClick={() => (setMenu(undefined), remove(a))}><IconTrash className="h-4 w-4" /> Sure? Remove</button>
+                    ) : (
+                      <button className="pop-danger" onClick={() => setConfirm(a.package)}><IconTrash className="h-4 w-4" /> Remove</button>
+                    )}
+                  </div>
+                )}
               </motion.div>
             ))}
             {!query && (
@@ -420,6 +570,30 @@ function SettingsSheet({ settings: s, change }: { settings?: Settings; change: (
             </Group>
 
             <Group title="Speed">
+              <Row title="Speed mode" hint="Lite for 2–4 GB PCs. Fast gives Android more room and never pauses it.">
+                <Segmented
+                  id="profile"
+                  value={!s.freeze ? 'fast' : s.memory_limit_mb === 1024 ? 'lite' : 'balanced'}
+                  onChange={v => {
+                    if (v === 'lite') {
+                      change('memory-limit', '1024', { memory_limit_mb: 1024 }, 'Lite mode, from next start');
+                      change('freeze', 'on', { freeze: true }, 'Lite mode, from next start');
+                      setPref('motion', 'reduced');
+                    } else if (v === 'balanced') {
+                      change('memory-limit', 'auto', { memory_limit_mb: 0 }, 'Balanced mode, from next start');
+                      change('freeze', 'on', { freeze: true }, 'Balanced mode, from next start');
+                    } else {
+                      change('memory-limit', 'auto', { memory_limit_mb: 0 }, 'Fast mode, from next start');
+                      change('freeze', 'off', { freeze: false }, 'Fast mode, from next start');
+                    }
+                  }}
+                  options={[
+                    { value: 'lite', label: 'Lite' },
+                    { value: 'balanced', label: 'Balanced' },
+                    { value: 'fast', label: 'Fast' }
+                  ]}
+                />
+              </Row>
               <Row title="Memory for Android" hint="Auto fits your PC. On 2–4 GB PCs keep Auto or 1 GB.">
                 <Segmented
                   id="mem"
