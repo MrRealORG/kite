@@ -1,7 +1,8 @@
 //! Core loader. Pinned assets and local DEX execution use separate paths.
 //! Local APKs expose only the built-in renderer and a bounded event interface.
 mod dex;
-mod runtime;
+#[doc(hidden)]
+pub mod runtime;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
