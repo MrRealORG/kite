@@ -990,11 +990,34 @@ pub fn menu_item(vm: &mut Vm, idx: i32) -> VR<()> {
     }
     Ok(())
 }
+/// AlertDialog.getButton: a Button standing for one of the dialog's buttons. A click listener set on it
+/// replaces the default handling, and the dialog then stays open, as on Android.
+pub fn dialog_button_view(vm: &mut Vm, obj: Ref, which: i32) -> VR<Ref> {
+    let key = match which { -1 => "posbtn", -2 => "negbtn", -3 => "neubtn", _ => return Ok(0) };
+    let b = vm.xget(obj, key) as Ref;
+    if b != 0 {
+        return Ok(b);
+    }
+    let b = new_view(vm, "Landroid/widget/Button;", vec![])?;
+    let t = vm.xget(obj, &format!("{}t", &key[..3])) as Ref;
+    if t != 0 {
+        let s = text_arg(vm, t)?;
+        v(vm, b)?.text = s;
+    }
+    vm.xset(obj, key, b as u64);
+    Ok(b)
+}
 pub fn dialog_button(vm: &mut Vm, di: i32, which: i32) -> VR<()> {
     let Some(dl) = st(vm).dialogs.get(di as usize) else { return Ok(()) };
     let (obj, l, view) = (dl.obj, dl.buttons.get(which as usize).map(|b| b.1).unwrap_or(0), dl.view);
     let _ = view;
     let code = [-1i32, -2, -3][which.clamp(0, 2) as usize];
+    let btn = vm.xget(obj, ["posbtn", "negbtn", "neubtn"][which.clamp(0, 2) as usize]) as Ref;
+    let bl = if btn != 0 { vget(vm, btn).map(|x| x.click).unwrap_or(0) } else { 0 };
+    if bl != 0 {
+        guard(vm, |vm| vm.vcall(bl, "onClick", "(Landroid/view/View;)V", &[btn]))?;
+        return Ok(());
+    }
     st(vm).dialogs.remove(di as usize);
     if l != 0 {
         guard(vm, |vm| vm.vcall(l, "onClick", "(Landroid/content/DialogInterface;I)V", &[obj, code as u32]))?;
@@ -1247,7 +1270,7 @@ pub fn register(vm: &mut Vm) {
         ("getDimensionPixelOffset", h!(vm, a, typed(vm, a[0], a[1]).and_then(|s| s.parse::<f32>().ok()).map_or(a[2] as u64, |v| v as i32 as u32 as u64))),
         ("getLayoutDimension", h!(vm, a, typed(vm, a[0], a[1]).map_or(a[2] as u64, |s| dim(&s) as u32 as u64))),
         ("getColor", h!(vm, a, typed(vm, a[0], a[1]).and_then(|s| parse_color(&s)).map_or(a[2] as u64, |v| v as u64))),
-        ("getResourceId", h!(vm, a, vm.host::<Typed>(a[0]).and_then(|t| t.vals.get(a[1] as usize).cloned().flatten()).and_then(|s| s.strip_prefix('@').and_then(|x| x.parse::<u32>().ok())).map_or(a[2] as u64, |v| v as u64))),
+        ("getResourceId", h!(vm, a, vm.host::<Typed>(a[0]).and_then(|t| t.vals.get(a[1] as usize).cloned().flatten()).and_then(|s| s.strip_prefix('@').and_then(|x| x.parse::<u32>().ok())).filter(|v| *v != 0).map_or(a[2] as u64, |v| v as u64))),
         ("getDrawable", h!(vm, a, { let s = vm.host::<Typed>(a[0]).and_then(|t| t.vals.get(a[1] as usize).cloned().flatten()).and_then(|s| s.strip_prefix('@').and_then(|x| x.parse::<u32>().ok())); match s { Some(id) => super::gfx::drawable(vm, id)? as u64, None => 0 } })),
         ("getColorStateList", h!(vm, a, 0)),
         ("hasValue", h!(vm, a, vm.host::<Typed>(a[0]).is_some_and(|t| t.vals.get(a[1] as usize).is_some_and(|v| v.is_some())) as u64)),
@@ -1847,8 +1870,13 @@ pub fn register(vm: &mut Vm) {
         ("setShowAsAction", h!(vm, a, 0)),
         ("setShowAsActionFlags", h!(vm, a, a[0] as u64)),
         ("setOnMenuItemClickListener", h!(vm, a, { vm.xset(a[0], "listener", a[1] as u64); a[0] as u64 })),
-        ("setActionView", h!(vm, a, a[0] as u64)),
-        ("getActionView", h!(vm, a, 0)),
+        ("setActionView", h!(vm, a, {
+            let desc = vm.name(vm.cur.2).to_string();
+            let r = if desc.starts_with("(I") { if a[1] != 0 { inflate(vm, a[1], 0, false)? } else { 0 } } else { a[1] };
+            vm.xset(a[0], "av", r as u64);
+            a[0] as u64
+        })),
+        ("getActionView", h!(vm, a, action_view(vm, a[0])? as u64)),
         ("hasSubMenu", h!(vm, a, 0)),
         ("getSubMenu", h!(vm, a, 0)),
         ("setAlphabeticShortcut", h!(vm, a, a[0] as u64)),
@@ -1895,6 +1923,26 @@ fn adapter_mut(vm: &mut Vm, ad: Ref, f: impl FnOnce(&mut Vec<Ref>, ())) -> VR<()
     f(&mut a.items, ());
     Ok(())
 }
+/// MenuItem.getActionView: the view from setActionView, or one made once from android:actionViewClass
+/// or android:actionLayout. KITE shows it nowhere, but apps can configure it without failing.
+fn action_view(vm: &mut Vm, it: Ref) -> VR<Ref> {
+    let r = vm.xget(it, "av") as Ref;
+    if r != 0 {
+        return Ok(r);
+    }
+    let lay = vm.xget(it, "avlay") as u32;
+    let cls = vm.xget(it, "avcls") as Ref;
+    let r = if lay != 0 {
+        inflate(vm, lay, 0, false)?
+    } else if cls != 0 {
+        let c = vm.st(cls);
+        new_view(vm, &format!("L{};", c.replace('.', "/")), vec![])?
+    } else {
+        return Ok(0);
+    };
+    vm.xset(it, "av", r as u64);
+    Ok(r)
+}
 pub fn inflate_menu(vm: &mut Vm, id: u32, menu: Ref) -> VR<()> {
     let Some(path) = res_value(vm, id) else { return Ok(()) };
     let Some(tags) = xml_res(vm, &path) else { return Ok(()) };
@@ -1916,6 +1964,13 @@ pub fn inflate_menu(vm: &mut Vm, id: u32, menu: Ref) -> VR<()> {
         }
         if a.get("visible").is_some_and(|x| x == "false") {
             vm.xset(it, "hidden", 1)
+        }
+        if let Some(c) = a.get("actionViewClass") {
+            let r = vm.str(c)?;
+            vm.xset(it, "avcls", r as u64);
+        }
+        if let Some(l) = a.get("actionLayout").and_then(|x| x.strip_prefix('@')).and_then(|x| x.parse::<u32>().ok()) {
+            vm.xset(it, "avlay", l as u64);
         }
         if let Some(m) = vm.host_mut::<Menu>(menu) {
             m.items.push(it)

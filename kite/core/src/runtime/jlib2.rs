@@ -1498,6 +1498,50 @@ fn message_format(vm: &mut Vm, pattern: &str, args: Ref) -> VR<String> {
     }
     Ok(out)
 }
+// ---- java.lang.reflect.Array ----
+fn reflect_array(vm: &mut Vm, elem: &str, dims: &[i32]) -> VR<Ref> {
+    let n = dims[0];
+    if n < 0 {
+        return Err(vm.throw("Ljava/lang/NegativeArraySizeException;", &n.to_string()));
+    }
+    let desc = format!("{}{}", "[".repeat(dims.len()), elem);
+    if dims.len() == 1 {
+        return vm.new_array(&desc, n as usize);
+    }
+    if dims.iter().fold(1u64, |p, d| p.saturating_mul((*d).max(1) as u64)) > 16 << 20 {
+        return Err(vm.throw("Ljava/lang/OutOfMemoryError;", "array too large"));
+    }
+    let mut items = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        items.push(reflect_array(vm, elem, &dims[1..])?);
+    }
+    vm.ref_array(&desc, items)
+}
+fn reflect_new(vm: &mut Vm, cls: Ref, dims: Vec<i32>) -> VR<u64> {
+    if cls == 0 {
+        return Err(vm.throw("Ljava/lang/NullPointerException;", "componentType"));
+    }
+    if dims.is_empty() || dims.len() > 255 {
+        return Err(vm.throw("Ljava/lang/IllegalArgumentException;", "dimensions"));
+    }
+    let c = super::jlib::class_cid(vm, cls)?;
+    let elem = vm.cname(c).to_string();
+    Ok(reflect_array(vm, &elem, &dims)? as u64)
+}
+pub fn register_reflect_array(vm: &mut Vm) {
+    vm.reg("Ljava/lang/reflect/Array;", &[
+        ("newInstance(Ljava/lang/Class;I)", h!(vm, a, reflect_new(vm, a[0], vec![a[1] as i32])?)),
+        ("newInstance(Ljava/lang/Class;[I)", h!(vm, a, {
+            if a[1] == 0 { return Err(vm.throw("Ljava/lang/NullPointerException;", "dimensions")) }
+            let dims = match vm.arr(a[1])? { Arr::I32(v) => v.clone(), _ => vec![] };
+            reflect_new(vm, a[0], dims)?
+        })),
+        ("getLength", h!(vm, a, {
+            if a[0] == 0 { return Err(vm.throw("Ljava/lang/NullPointerException;", "array")) }
+            vm.arr(a[0])?.len() as u64
+        })),
+    ]);
+}
 pub fn register_text_extras(vm: &mut Vm) {
     vm.reg("Ljava/util/StringTokenizer;", &[
         ("<init>", tok_init),

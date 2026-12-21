@@ -1550,6 +1550,7 @@ pub fn register(vm: &mut Vm) {
     super::jtime::register(vm);
     super::jlib2::register_atomic_arrays(vm);
     super::jlib2::register_text_extras(vm);
+    super::jlib2::register_reflect_array(vm);
     register_nav(vm);
 }
 pub fn radix(v: i64, r: u32) -> String {

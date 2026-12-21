@@ -519,6 +519,10 @@ fn attach_call(vm: &mut Vm, f: impl FnOnce(&mut Vm) -> VR<()>) -> VR<()> {
     }
 }
 pub fn find_view(vm: &mut Vm, root: Ref, id: i32) -> Ref {
+    // View.NO_ID never names a view.
+    if id == -1 {
+        return 0;
+    }
     let mut stack = vec![root];
     let mut n = 0;
     while let Some(r) = stack.pop() {

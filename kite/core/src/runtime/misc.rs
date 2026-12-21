@@ -902,7 +902,7 @@ pub fn register(vm: &mut Vm) {
         ("setOnDismissListener", h!(vm, a, { vm.xset(a[0], "dismissl", a[1] as u64); 0 })),
         ("setOnShowListener", h!(vm, a, 0)),
         ("setButton", h!(vm, a, { let key = match a[1] as i32 { -1 => "pos", -2 => "neg", _ => "neu" }; let s = txt(vm, a[2])?; vm.xset(a[0], &format!("{key}t"), s as u64); vm.xset(a[0], &format!("{key}l"), a[3] as u64); 0 })),
-        ("getButton", h!(vm, a, 0)),
+        ("getButton", h!(vm, a, super::views::dialog_button_view(vm, a[0], a[1] as i32)? as u64)),
         ("findViewById", h!(vm, a, { let root = vm.xget(a[0], "view") as Ref; find_view(vm, root, a[1] as i32) as u64 })),
         ("getWindow", h!(vm, a, { let r = vm.alloc("Landroid/view/Window;")?; r as u64 })),
         ("getContext", h!(vm, a, cur_act(vm).map(|x| x.obj).unwrap_or(0) as u64)),

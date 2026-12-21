@@ -421,8 +421,12 @@ pub fn static_field(vm: &mut Vm, cls: &str, name: &str) -> VR<u64> {
         ("Landroid/os/Build;", "CPU_ABI") => vm.intern("arm64-v8a")? as u64,
         ("Ljava/lang/Boolean;", "TRUE" | "FALSE") => super::jlib::boxed(vm, "Ljava/lang/Boolean;", (name == "TRUE") as u64)? as u64,
         ("Ljava/lang/Integer;", "TYPE") | ("Ljava/lang/Float;", "TYPE") | ("Ljava/lang/Long;", "TYPE")
-        | ("Ljava/lang/Double;", "TYPE") | ("Ljava/lang/Boolean;", "TYPE") | ("Ljava/lang/Void;", "TYPE") => {
+        | ("Ljava/lang/Double;", "TYPE") | ("Ljava/lang/Boolean;", "TYPE") | ("Ljava/lang/Void;", "TYPE")
+        | ("Ljava/lang/Character;", "TYPE") | ("Ljava/lang/Short;", "TYPE") | ("Ljava/lang/Byte;", "TYPE") => {
             let p = match cls {
+                "Ljava/lang/Character;" => "C",
+                "Ljava/lang/Short;" => "S",
+                "Ljava/lang/Byte;" => "B",
                 "Ljava/lang/Integer;" => "I",
                 "Ljava/lang/Float;" => "F",
                 "Ljava/lang/Long;" => "J",
