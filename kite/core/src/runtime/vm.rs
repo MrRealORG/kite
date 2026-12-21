@@ -939,10 +939,10 @@ impl Vm {
                 self.cur = saved;
                 r
             }
-            Target::Stub(c, n, d) => self.stub(c, n, d),
+            Target::Stub(c, n, d) => self.stub(c, n, d, args),
         }
     }
-    fn stub(&mut self, c: Sym, n: Sym, d: Sym) -> VR<u64> {
+    fn stub(&mut self, c: Sym, n: Sym, d: Sym, args: &[u32]) -> VR<u64> {
         let (cls, name, desc) = (self.name(c).to_string(), self.name(n).to_string(), self.name(d).to_string());
         let strict = ["Ljava/lang/", "Ljava/util/", "Ljava/math/", "Ljava/text/"]
             .iter()
@@ -952,7 +952,14 @@ impl Vm {
             && !cls.starts_with("Ljava/lang/invoke/");
         let key = format!("{cls}.{name}{desc}");
         if strict && !matches!(name.as_str(), "<init>" | "finalize") {
-            return fatal(format!("KITE does not implement {}.{name} yet.", cls));
+            let mut tr = vec![];
+            for f in self.th.frames.iter().rev().take(3) {
+                let mi = &self.methods[f.mid as usize];
+                let c = self.cname(mi.cls).trim_start_matches('L').trim_end_matches(';').replace('/', ".");
+                tr.push(format!("{c}.{}@{}", self.name(mi.name), f.at));
+            }
+            let at = if tr.is_empty() { String::new() } else { format!(" [at {}]", tr.join(" < ")) };
+            return fatal(format!("KITE does not implement {}.{name} yet.{at}", cls));
         }
         *self.stubs.entry(key).or_insert(0) += 1;
         if self.stubs.len() > 4096 {
@@ -961,6 +968,8 @@ impl Vm {
         let ret = desc.rsplit(')').next().unwrap_or("V").to_string();
         Ok(match ret.as_bytes()[0] {
             b'L' if ret == "Ljava/lang/String;" || ret == "Ljava/lang/CharSequence;" => self.intern("")? as u64,
+            // Builder-style setters on framework classes return the receiver.
+            b'L' if !args.is_empty() && args[0] != 0 && self.class_name_of(args[0]) == ret && ret == cls => args[0] as u64,
             b'L' => {
                 let rs = self.sym(&ret);
                 if self.defs.contains_key(&rs) || ret.starts_with("Ljava/") {
@@ -1859,7 +1868,7 @@ impl Vm {
                             }
                         }
                         Target::Stub(c, n, d) => {
-                            self.th.ret = self.stub(c, n, d)?;
+                            self.th.ret = self.stub(c, n, d, &args.clone())?;
                         }
                     }
                 }
