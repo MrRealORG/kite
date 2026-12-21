@@ -311,10 +311,24 @@ pub fn drawable(vm: &mut Vm, id: u32) -> VR<Ref> {
     } else {
         (-1, -1)
     };
-    let root = if val.starts_with("res/") && val.ends_with(".xml") {
-        zip_entry(vm, &val, 4 << 20).and_then(|b| super::resources::xml(&b).ok()).and_then(|t| t.into_iter().next().map(|t| t.1))
+    let first = if val.starts_with("res/") && val.ends_with(".xml") {
+        zip_entry(vm, &val, 4 << 20).and_then(|b| super::resources::xml(&b).ok()).and_then(|t| t.into_iter().next())
     } else {
         None
+    };
+    let root = first.as_ref().map(|t| t.1.clone());
+    // <bitmap android:src> and <nine-patch> wrappers report the size of the image they point at.
+    let (w, h) = match &first {
+        Some((_, tag, at)) if (tag == "bitmap" || tag == "nine-patch") && w < 0 => {
+            let src = at.get("src").map(|s| super::resources::resolve(&st(vm).table, s)).unwrap_or_default();
+            if src.starts_with("res/") && !src.ends_with(".xml") {
+                let bytes = zip_entry(vm, &src, 32 << 20).unwrap_or_default();
+                img_dims(&bytes).unwrap_or((w, h))
+            } else {
+                (w, h)
+            }
+        }
+        _ => (w, h),
     };
     let cls = match root.as_deref() {
         Some("vector") => "Landroid/graphics/drawable/VectorDrawable;",

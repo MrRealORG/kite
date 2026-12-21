@@ -692,7 +692,7 @@ pub fn register(vm: &mut Vm) {
         ("commit", h!(vm, a, { st(vm).prefs_dirty = true; 1 })),
         ("apply", h!(vm, a, { st(vm).prefs_dirty = true; 0 })),
     ]);
-    vm.reg("Landroid/preference/PreferenceManager;", &[("getDefaultSharedPreferences", h!(vm, a, vm.alloc("Landroid/content/SharedPreferences;")? as u64)), ("setDefaultValues", h!(vm, a, 0)), ("getDefaultSharedPreferencesName", h!(vm, a, { let p = st(vm).package.clone(); vm.str(&format!("{p}_preferences"))? as u64 }))]);
+    vm.reg("Landroid/preference/PreferenceManager;", &[("getDefaultSharedPreferences", h!(vm, a, vm.alloc("Landroid/content/SharedPreferences;")? as u64)), ("setDefaultValues", set_default_values), ("getDefaultSharedPreferencesName", h!(vm, a, { let p = st(vm).package.clone(); vm.str(&format!("{p}_preferences"))? as u64 }))]);
     // Intent
     vm.reg("Landroid/content/Intent;", &[
         ("<init>", h!(vm, a, {
@@ -1314,6 +1314,45 @@ fn res_items(vm: &mut Vm, r: Ref) -> VR<Ref> {
         out.push(vm.str(&t)?);
     }
     vm.ref_array("[Ljava/lang/String;", out)
+}
+/// PreferenceManager.setDefaultValues: copy android:defaultValue of each keyed preference in the XML
+/// into the default (or named) preferences file, keeping values that are already set.
+fn set_default_values(vm: &mut Vm, a: &[u32]) -> VR<u64> {
+    let (file, id, read_again) = if a.len() >= 5 {
+        let n = if a[1] != 0 { vm.st(a[1]) } else { format!("{}_preferences", st(vm).package) };
+        (n, a[3], a[4] != 0)
+    } else {
+        (format!("{}_preferences", st(vm).package), a.get(1).copied().unwrap_or(0), a.get(2).is_some_and(|x| *x != 0))
+    };
+    if !read_again && prefs_get(vm, "_has_set_default_values").contains_key(&file) {
+        return Ok(0);
+    }
+    let path = res_value(vm, id).unwrap_or_default();
+    let Some(tags) = xml_res(vm, &path) else { return Ok(0) };
+    let mut out = vec![];
+    for (_, tag, at) in tags {
+        let (Some(k), Some(dv)) = (at.get("key"), at.get("defaultValue")) else { continue };
+        let k = super::resources::resolve(&st(vm).table, k);
+        let dv = super::resources::resolve(&st(vm).table, dv);
+        let short = tag.rsplit('.').next().unwrap_or("").to_string();
+        let v = if short.contains("CheckBox") || short.contains("Switch") || short.contains("TwoState") {
+            PVal::B(dv == "true")
+        } else if short.contains("SeekBar") {
+            PVal::I(dv.parse().unwrap_or(0))
+        } else if short.contains("MultiSelect") {
+            continue;
+        } else {
+            PVal::S(dv)
+        };
+        out.push((k, v));
+    }
+    let m = prefs_get(vm, &file);
+    for (k, v) in out {
+        m.entry(k).or_insert(v);
+    }
+    prefs_get(vm, "_has_set_default_values").insert(file, PVal::B(true));
+    st(vm).prefs_dirty = true;
+    Ok(0)
 }
 fn put_pref(vm: &mut Vm, ed: Ref, key: Ref, val: Option<PVal>) -> VR<()> {
     let fname = prefs_name(vm, ed);

@@ -761,7 +761,11 @@ pub fn start(vm: &mut Vm) -> VR<()> {
         }
     };
     let _ = app;
-    launch(vm, &entry, 0, -1)?;
+    // The home screen starts the launcher activity with ACTION_MAIN.
+    let intent = super::misc::new_intent(vm, &entry)?;
+    let action = vm.intern("android.intent.action.MAIN")?;
+    vm.xset(intent, "action", action as u64);
+    launch(vm, &entry, intent, -1)?;
     settle(vm)?;
     Ok(())
 }
@@ -858,7 +862,12 @@ pub fn event(vm: &mut Vm, input: &str) -> VR<Value> {
     if st(vm).acts.is_empty() {
         return Ok(json!({"closed": true, "toast": st(vm).toasts.join("\n")}));
     }
-    serialize(vm)
+    let mut out = serialize(vm)?;
+    let menu = cur_act(vm).map(|a| a.menu).unwrap_or(0);
+    if menu != 0 {
+        out["mi"] = super::views::menu_json(vm, menu);
+    }
+    Ok(out)
 }
 pub fn next_wake_ms(vm: &mut Vm) -> Option<u64> {
     let now = Instant::now();

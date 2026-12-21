@@ -276,7 +276,8 @@ pub fn table(data: &[u8]) -> R<Table> {
                                 let mut list = Vec::new();
                                 for n in 0..count {
                                     let v = pos + header + 12 * n;
-                                    if ![0x01000000, 0x02000000]
+                                    // Array items are named ATTR_MIN + index; some toolchains count from 1.
+                                    if ![0x01000000, 0x01000001, 0x02000000]
                                         .contains(&(c.u32(v)?.wrapping_sub(n as u32)))
                                     {
                                         break;
