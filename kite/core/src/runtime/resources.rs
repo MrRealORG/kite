@@ -68,8 +68,22 @@ fn value(p: &[String], kind: u8, v: u32) -> R<String> {
     Ok(match kind {
         3 => string(p, v)?.to_string(),
         1 => format!("@{v}"),
-        0x1c..=0x1f => format!("#{:06x}", v & 0xffffff),
-        5 => (v as i32 >> 8).to_string(),
+        0x1c..=0x1f => format!("#{:08x}", if kind == 0x1d || kind == 0x1f { v | 0xff000000 } else { v }),
+        5 => {
+            let mult = [1.0f64, 1.0 / 128.0, 1.0 / 32768.0, 1.0 / 8388608.0][((v >> 4) & 3) as usize];
+            let x = ((v & 0xffffff00) as i32 >> 8) as f64 * mult;
+            let x = match v & 15 { 3 => x * 160.0 / 72.0, 4 => x * 160.0, 5 => x * 160.0 / 25.4, _ => x };
+            let r = (x * 100.0).round() / 100.0;
+            if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }
+        }
+        6 => {
+            let mult = [1.0f64, 1.0 / 128.0, 1.0 / 32768.0, 1.0 / 8388608.0][((v >> 4) & 3) as usize];
+            format!("{}%", ((v & 0xffffff00) as i32 >> 8) as f64 * mult * 100.0)
+        }
+        0x12 => (v != 0).to_string(),
+        4 => format!("{}", f32::from_bits(v)),
+        0x11 => format!("0x{v:x}"),
+        2 => format!("?{v}"),
         _ => v.to_string(),
     })
 }
@@ -87,9 +101,15 @@ pub fn resolve(table: &Table, s: &str) -> String {
         }
     }
     match v.strip_prefix('@').and_then(|s| s.parse::<u32>().ok()) {
-        Some(0x01060014) => "#99cc00".into(),
-        Some(0x0106000b) => "#ffffff".into(),
-        Some(0x0106000c) => "#000000".into(),
+        Some(0x01060014) => "#ff99cc00".into(),
+        Some(0x0106000b) => "#ffffffff".into(),
+        Some(0x0106000c) => "#ff000000".into(),
+        Some(0x0106000d) => "#00000000".into(),
+        Some(0x01060000) => "#ffaaaaaa".into(),
+        Some(0x01060001) => "#ff444444".into(),
+        Some(0x01060012) => "#ff33b5e5".into(),
+        Some(0x01060016) => "#ffff4444".into(),
+        Some(0x01060018) => "#ffffbb33".into(),
         _ => v.into(),
     }
 }
@@ -295,4 +315,134 @@ pub fn table(data: &[u8]) -> R<Table> {
         }
     }
     Ok(t)
+}
+
+/// Resource names ("type/name") to ids, for Resources.getIdentifier.
+pub fn names(data: &[u8]) -> R<HashMap<String, u32>> {
+    let mut out = HashMap::new();
+    if data.len() < 12 || Reader(data).u16(0)? != 2 {
+        return Ok(out);
+    }
+    for pkg in chunks(data.get(12..).ok_or("Missing resource data")?)? {
+        if pkg.u16(0)? != 0x200 {
+            continue;
+        }
+        let id = pkg.u32(8)? << 24;
+        let mut pools = vec![];
+        let body = chunks(pkg.0.get(pkg.u16(2)? as usize..).ok_or("Missing resource types")?)?;
+        for c in &body {
+            if c.u16(0)? == 1 {
+                pools.push(pool(*c)?)
+            }
+        }
+        if pools.len() < 2 {
+            continue;
+        }
+        for c in body {
+            if c.u16(0)? != 0x201 {
+                continue;
+            }
+            let typ = c.byte(8)? as u32;
+            let tname = pools[0].get(typ as usize - 1).cloned().unwrap_or_default();
+            let flags = c.byte(9)?;
+            let n = c.u32(12)? as usize;
+            let start = c.u32(16)? as usize;
+            let offsets = c.u16(2)? as usize;
+            for i in 0..n.min(65536) {
+                let (idx, off) = if flags & 1 != 0 {
+                    (c.u16(offsets + i * 4)? as u32, c.u16(offsets + i * 4 + 2)? as usize * 4)
+                } else if flags & 2 != 0 {
+                    let off = c.u16(offsets + i * 2)?;
+                    if off == 65535 {
+                        continue;
+                    }
+                    (i as u32, off as usize * 4)
+                } else {
+                    let off = c.u32(offsets + i * 4)?;
+                    if off == u32::MAX {
+                        continue;
+                    }
+                    (i as u32, off as usize)
+                };
+                let key = c.u32(start + off + 4)? as usize;
+                if let Some(k) = pools[1].get(key) {
+                    out.entry(format!("{tname}/{k}")).or_insert(id | (typ << 16) | idx);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Style bags: style id -> (parent style id, [(attribute id, value)]).
+pub type Styles = HashMap<u32, (u32, Vec<(u32, String)>)>;
+pub fn styles(data: &[u8]) -> R<Styles> {
+    let mut out = Styles::new();
+    if data.len() < 12 || Reader(data).u16(0)? != 2 {
+        return Ok(out);
+    }
+    let mut strings = vec![];
+    for pkg in chunks(data.get(12..).ok_or("Missing resource data")?)? {
+        match pkg.u16(0)? {
+            1 => strings = pool(pkg)?,
+            0x200 => {
+                let id = pkg.u32(8)? << 24;
+                for c in chunks(pkg.0.get(pkg.u16(2)? as usize..).ok_or("Missing resource types")?)? {
+                    if c.u16(0)? != 0x201 {
+                        continue;
+                    }
+                    let typ = (c.byte(8)? as u32) << 16;
+                    let flags = c.byte(9)?;
+                    let n = c.u32(12)? as usize;
+                    let start = c.u32(16)? as usize;
+                    let offsets = c.u16(2)? as usize;
+                    for i in 0..n {
+                        let (idx, off) = if flags & 1 != 0 {
+                            (c.u16(offsets + i * 4)? as u32, c.u16(offsets + i * 4 + 2)? as usize * 4)
+                        } else if flags & 2 != 0 {
+                            let off = c.u16(offsets + i * 2)?;
+                            if off == 65535 {
+                                continue;
+                            }
+                            (i as u32, off as usize * 4)
+                        } else {
+                            let off = c.u32(offsets + i * 4)?;
+                            if off == u32::MAX {
+                                continue;
+                            }
+                            (i as u32, off as usize)
+                        };
+                        let key = id | typ | idx;
+                        if out.contains_key(&key) {
+                            continue;
+                        }
+                        let pos = start + off;
+                        if c.u16(pos + 2)? & 1 == 0 {
+                            continue;
+                        }
+                        let header = c.u16(pos)? as usize;
+                        let parent = c.u32(pos + 8)?;
+                        let count = c.u32(pos + 12)? as usize;
+                        if header < 16 || count > 4096 {
+                            continue;
+                        }
+                        let mut list = Vec::with_capacity(count);
+                        for k in 0..count {
+                            let v = pos + header + 12 * k;
+                            let name = c.u32(v)?;
+                            if name >> 24 == 1 && name & 0xffff0000 == 0x01000000 && name < 0x01000100 {
+                                break; // array/plurals bags are not styles
+                            }
+                            if let Ok(val) = value(&strings, c.byte(v + 7)?, c.u32(v + 8)?) {
+                                list.push((name, val));
+                            }
+                        }
+                        out.insert(key, (parent, list));
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+    Ok(out)
 }
