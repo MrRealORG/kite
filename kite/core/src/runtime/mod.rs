@@ -10,6 +10,7 @@ pub mod gfx;
 pub mod gles;
 pub mod jlib;
 pub mod jlib2;
+pub mod jtime;
 pub mod misc;
 pub mod nativelib;
 pub mod net;
@@ -136,6 +137,7 @@ impl Runtime {
         let mut d = droid::Droid::new(Arc::from(data), package.clone(), label.clone(), class, table, names);
         d.internet = internet;
         d.perms = perms;
+        d.components = components(&manifest, &package);
         d.app_class = app_class;
         d.styles = styles;
         d.theme = theme_of(&manifest, &d.entry);
@@ -222,4 +224,39 @@ mod tests {
         assert_eq!(resources::manifest(&tags, &Table::new()).unwrap().2, "Lapp/example/Main;");
         assert!(resources::manifest(&tags[..6], &Table::new()).is_err());
     }
+}
+
+/// Collect activities, services, receivers and providers with their meta-data from the manifest.
+fn components(tags: &[resources::Tag], package: &str) -> Vec<(String, String, Vec<(String, String)>)> {
+    let mut out: Vec<(String, String, Vec<(String, String)>)> = vec![];
+    let mut cur: Vec<(usize, usize)> = vec![];
+    for t in tags {
+        while cur.last().is_some_and(|c| c.1 >= t.0) {
+            cur.pop();
+        }
+        match t.1.as_str() {
+            "application" | "activity" | "activity-alias" | "service" | "receiver" | "provider" => {
+                let desc = if t.1 == "application" {
+                    String::new()
+                } else {
+                    let c = t.2.get("name").cloned().unwrap_or_default();
+                    let full = if c.starts_with('.') { format!("{package}{c}") } else if !c.contains('.') { format!("{package}.{c}") } else { c };
+                    format!("L{};", full.replace('.', "/"))
+                };
+                out.push((t.1.clone(), desc, vec![]));
+                cur.push((out.len() - 1, t.0));
+            }
+            "meta-data" => {
+                if let (Some(&(i, d)), Some(n)) = (cur.last(), t.2.get("name")) {
+                    if d + 1 != t.0 {
+                        continue;
+                    }
+                    let v = t.2.get("value").or_else(|| t.2.get("resource")).cloned().unwrap_or_default();
+                    out[i].2.push((n.clone(), v));
+                }
+            }
+            _ => (),
+        }
+    }
+    out
 }

@@ -424,6 +424,11 @@ pub fn register(vm: &mut Vm) {
         ("getSharedPreferences", h!(vm, a, { let r = vm.alloc("Landroid/content/SharedPreferences;")?; vm.xset(r, "prefname", a[1] as u64); r as u64 })),
         ("getPreferences", h!(vm, a, { let r = vm.alloc("Landroid/content/SharedPreferences;")?; let cls = cur_act(vm).map(|x| x.class.clone()).unwrap_or_default(); let s = vm.str(&cls)?; vm.xset(r, "prefname", s as u64); r as u64 })),
         ("getSystemService", h!(vm, a, {
+            if a[1] != 0 && vm.class_name_of(a[1]) == "Ljava/lang/Class;" {
+                let c = super::jlib::class_cid(vm, a[1])?;
+                let name = vm.cname(c).to_string();
+                return Ok(vm.alloc(&name)? as u64);
+            }
             let n = if vm.s(a[1]).is_some() { vm.st(a[1]) } else { String::new() };
             let cls = match n.as_str() {
                 "sensor" => "Landroid/hardware/SensorManager;",
@@ -442,6 +447,8 @@ pub fn register(vm: &mut Vm) {
                 "wifi" => "Landroid/net/wifi/WifiManager;",
                 "keyguard" => "Landroid/app/KeyguardManager;",
                 "uimode" => "Landroid/app/UiModeManager;",
+                "jobscheduler" => "Landroid/app/job/JobScheduler;",
+                "display" => "Landroid/hardware/display/DisplayManager;",
                 _ => "Ljava/lang/Object;",
             };
             vm.alloc(cls)? as u64
@@ -732,7 +739,7 @@ pub fn register(vm: &mut Vm) {
         ("getComponent", h!(vm, a, { let c = vm.xget(a[0], "cls") as Ref; if c == 0 { 0 } else { let r = vm.alloc("Landroid/content/ComponentName;")?; vm.xset(r, "cls", c as u64); r as u64 } })),
         ("toString", h!(vm, a, { let c = vm.st(vm.xget(a[0], "cls") as Ref); vm.str(&format!("Intent {{ cmp={c} }}"))? as u64 })),
     ]);
-    vm.reg("Landroid/content/ComponentName;", &[("getClassName", h!(vm, a, { let c = vm.st(vm.xget(a[0], "cls") as Ref); let n = c.trim_start_matches('L').trim_end_matches(';').replace('/', "."); vm.str(&n)? as u64 })), ("getPackageName", h!(vm, a, { let p = st(vm).package.clone(); vm.str(&p)? as u64 })), ("<init>", h!(vm, a, 0)), ("flattenToString", h!(vm, a, vm.intern("")? as u64))]);
+    vm.reg("Landroid/content/ComponentName;", &[("getClassName", h!(vm, a, { let c = vm.st(vm.xget(a[0], "cls") as Ref); let n = c.trim_start_matches('L').trim_end_matches(';').replace('/', "."); vm.str(&n)? as u64 })), ("getPackageName", h!(vm, a, { let p = st(vm).package.clone(); vm.str(&p)? as u64 })), ("<init>", h!(vm, a, { component_init(vm, a)?; 0 })), ("flattenToString", h!(vm, a, { let c = component_cls(vm, a[0]); let p = st(vm).package.clone(); let s = format!("{p}/{}", c.trim_start_matches('L').trim_end_matches(';').replace('/', ".")); vm.str(&s)? as u64 })), ("getShortClassName", h!(vm, a, { let c = component_cls(vm, a[0]); let s = c.trim_start_matches('L').trim_end_matches(';').replace('/', "."); vm.str(&s)? as u64 }))]);
     vm.reg("Landroid/os/Bundle;", &[
         ("<init>", h!(vm, a, { jmap(vm, a[0])?; 0 })),
         ("putString", h!(vm, a, { map_put(vm, a[0], a[1], a[2])?; 0 })),
@@ -1172,12 +1179,30 @@ pub fn register(vm: &mut Vm) {
     vm.reg("Landroid/os/Debug;", &[("isDebuggerConnected", h!(vm, a, 0)), ("getNativeHeapAllocatedSize", h!(vm, a, 1 << 20)), ("startMethodTracing", h!(vm, a, 0)), ("stopMethodTracing", h!(vm, a, 0))]);
     vm.reg("Landroid/os/Handler$Callback;", &[]);
     vm.reg("Landroid/app/ActivityManager;", &[("getMemoryInfo", h!(vm, a, 0)), ("getMemoryClass", h!(vm, a, 192)), ("getRunningAppProcesses", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)), ("getLargeMemoryClass", h!(vm, a, 512))]);
-    vm.reg("Landroid/app/NotificationManager;", &[("notify", h!(vm, a, { toast(vm, "Notification"); 0 })), ("cancel", h!(vm, a, 0)), ("cancelAll", h!(vm, a, 0)), ("createNotificationChannel", h!(vm, a, 0)), ("areNotificationsEnabled", h!(vm, a, 1))]);
+    vm.reg("Landroid/app/NotificationManager;", &[("notify", h!(vm, a, { toast(vm, "Notification"); 0 })), ("cancel", h!(vm, a, 0)), ("cancelAll", h!(vm, a, 0)), ("createNotificationChannel", h!(vm, a, 0)), ("areNotificationsEnabled", h!(vm, a, 1)), ("getNotificationChannel", h!(vm, a, 0)), ("getNotificationChannels", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)), ("deleteNotificationChannel", h!(vm, a, 0)), ("createNotificationChannelGroup", h!(vm, a, 0)), ("getActiveNotifications", h!(vm, a, vm.new_array("[Landroid/service/notification/StatusBarNotification;", 0)? as u64))]);
     vm.reg("Landroid/os/PowerManager;", &[("newWakeLock", h!(vm, a, vm.alloc("Landroid/os/PowerManager$WakeLock;")? as u64)), ("isScreenOn", h!(vm, a, 1)), ("isInteractive", h!(vm, a, 1)), ("isPowerSaveMode", h!(vm, a, 0))]);
     vm.reg("Landroid/os/PowerManager$WakeLock;", &[("acquire", h!(vm, a, 0)), ("release", h!(vm, a, 0)), ("isHeld", h!(vm, a, 0)), ("setReferenceCounted", h!(vm, a, 0))]);
+    // Background jobs never run in KITE; scheduling succeeds and nothing is pending.
+    vm.reg("Landroid/app/job/JobScheduler;", &[
+        ("schedule", h!(vm, a, 1)),
+        ("enqueue", h!(vm, a, 1)),
+        ("cancel", h!(vm, a, 0)),
+        ("cancelAll", h!(vm, a, 0)),
+        ("getPendingJob", h!(vm, a, 0)),
+        ("getAllPendingJobs", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)),
+    ]);
+    vm.reg("Landroid/app/job/JobInfo$Builder;", &[
+        ("<init>", h!(vm, a, { vm.xset(a[0], "id", a[1] as u64); 0 })),
+        ("build", h!(vm, a, { let r = vm.alloc("Landroid/app/job/JobInfo;")?; let id = vm.xget(a[0], "id"); vm.xset(r, "id", id); r as u64 })),
+    ]);
+    vm.reg("Landroid/app/job/JobInfo;", &[("getId", h!(vm, a, vm.xget(a[0], "id")))]);
     vm.reg("Landroid/content/pm/PackageManager;", &[
         ("getPackageInfo", h!(vm, a, { let r = vm.alloc("Landroid/content/pm/PackageInfo;")?; let v = vm.str("1.0")?; vm.xset(r, "versionName", v as u64); vm.xset(r, "versionCode", 1); let p = st(vm).package.clone(); let ps = vm.str(&p)?; vm.xset(r, "packageName", ps as u64); r as u64 })),
-        ("getApplicationInfo", h!(vm, a, vm.alloc("Landroid/content/pm/ApplicationInfo;")? as u64)),
+        ("getApplicationInfo", h!(vm, a, component_info(vm, "application", "", "Landroid/content/pm/ApplicationInfo;")? as u64)),
+        ("getActivityInfo", h!(vm, a, { let c = component_cls(vm, a[1]); component_info(vm, "activity", &c, "Landroid/content/pm/ActivityInfo;")? as u64 })),
+        ("getServiceInfo", h!(vm, a, { let c = component_cls(vm, a[1]); component_info(vm, "service", &c, "Landroid/content/pm/ServiceInfo;")? as u64 })),
+        ("getReceiverInfo", h!(vm, a, { let c = component_cls(vm, a[1]); component_info(vm, "receiver", &c, "Landroid/content/pm/ActivityInfo;")? as u64 })),
+        ("getProviderInfo", h!(vm, a, { let c = component_cls(vm, a[1]); component_info(vm, "provider", &c, "Landroid/content/pm/ProviderInfo;")? as u64 })),
         ("getApplicationLabel", h!(vm, a, { let l = st(vm).label.clone(); vm.str(&l)? as u64 })),
         ("queryIntentActivities", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)),
         ("resolveActivity", h!(vm, a, 0)),
@@ -1431,7 +1456,66 @@ pub fn register_xml(vm: &mut Vm) {
     vm.reg("Landroid/content/res/Resources;", &[
         ("getXml", h!(vm, a, { let path = res_value(vm, a[1]).unwrap_or_default(); match xml_res(vm, &path) { Some(t) => xml_parser(vm, &t)? as u64, None => return Err(vm.throw("Landroid/content/res/Resources$NotFoundException;", &format!("Resource ID #0x{:x}", a[1]))) } })),
         ("getLayout", h!(vm, a, { let path = res_value(vm, a[1]).unwrap_or_default(); match xml_res(vm, &path) { Some(t) => xml_parser(vm, &t)? as u64, None => return Err(vm.throw("Landroid/content/res/Resources$NotFoundException;", &format!("Resource ID #0x{:x}", a[1]))) } })),
+        ("getValue(ILandroid/util/TypedValue;Z)", h!(vm, a, { typed_value(vm, a[1], a[2])?; 0 })),
+        ("getValueForDensity", h!(vm, a, { typed_value(vm, a[1], a[3])?; 0 })),
     ]);
+}
+/// Parse a resource value string into a TypedValue type and data word, like aapt2 compiled it.
+pub fn typed_parts(val: &str) -> (u32, u32) {
+    if let Some(hex) = val.strip_prefix('#') {
+        let n = u32::from_str_radix(hex, 16).unwrap_or(0);
+        return match hex.len() {
+            8 => (0x1c, n),
+            6 => (0x1d, n | 0xff00_0000),
+            4 => (0x1e, n),
+            _ => (0x1f, n),
+        };
+    }
+    match val {
+        "true" => return (0x12, u32::MAX),
+        "false" => return (0x12, 0),
+        _ => (),
+    }
+    if let Ok(i) = val.parse::<i32>() {
+        return (0x10, i as u32);
+    }
+    let units = [("px", 0u32), ("dip", 1), ("dp", 1), ("sp", 2), ("pt", 3), ("in", 4), ("mm", 5)];
+    for (u, code) in units {
+        if let Some(num) = val.strip_suffix(u).and_then(|n| n.parse::<f32>().ok()) {
+            let data = if num.fract() == 0.0 && num.abs() < (1 << 23) as f32 {
+                ((num as i32 as u32) << 8) | code
+            } else {
+                let m = (num * 128.0).round() as i32 as u32;
+                (m << 8) | (1 << 4) | code
+            };
+            return (5, data);
+        }
+    }
+    if let Some(p) = val.strip_suffix('%').and_then(|n| n.parse::<f32>().ok()) {
+        let m = (p / 100.0 * 128.0).round() as i32 as u32;
+        return (6, (m << 8) | (1 << 4));
+    }
+    if let Ok(f) = val.parse::<f32>() {
+        return (4, f.to_bits());
+    }
+    (3, 0)
+}
+fn typed_value(vm: &mut Vm, id: u32, tv: u32) -> VR<()> {
+    let Some(val) = res_value(vm, id) else {
+        return Err(vm.throw("Landroid/content/res/Resources$NotFoundException;", &format!("Resource ID #0x{id:x}")));
+    };
+    let (ty, data) = typed_parts(&val);
+    vm.xset(tv, "type", ty as u64);
+    vm.xset(tv, "data", data as u64);
+    vm.xset(tv, "resourceId", id as u64);
+    vm.xset(tv, "assetCookie", 1);
+    if ty == 3 {
+        let s = vm.str(&val)?;
+        vm.xset(tv, "string", s as u64);
+    } else {
+        vm.xset(tv, "string", 0);
+    }
+    Ok(())
 }
 
 pub fn main_looper(vm: &mut Vm) -> VR<Ref> {
@@ -1577,4 +1661,67 @@ fn resolve_attr(vm: &mut Vm, attr: u32, out: Ref, resolve_refs: bool) -> VR<u64>
         }
     }
     Ok(1)
+}
+
+/// Class descriptor of a ComponentName, such as "Lpkg/Cls;".
+fn component_cls(vm: &mut Vm, cn: u32) -> String {
+    if cn == 0 {
+        return String::new();
+    }
+    let s = vm.xget(cn, "cls") as Ref;
+    if s == 0 { String::new() } else { vm.st(s) }
+}
+fn component_init(vm: &mut Vm, a: &[u32]) -> VR<()> {
+    // (Context, Class), (Context, String) or (String, String): the last argument names the class.
+    let last = *a.last().unwrap_or(&0);
+    if last == 0 || a.len() < 3 {
+        return Ok(());
+    }
+    let desc = if vm.class_name_of(last) == "Ljava/lang/Class;" {
+        let c = super::jlib::class_cid(vm, last)?;
+        vm.cname(c).to_string()
+    } else {
+        let n = vm.st(last);
+        let pkg = st(vm).package.clone();
+        let full = if n.starts_with('.') { format!("{pkg}{n}") } else { n };
+        format!("L{};", full.replace('.', "/"))
+    };
+    let s = vm.str(&desc)?;
+    vm.xset(a[0], "cls", s as u64);
+    Ok(())
+}
+/// PackageManager lookups of manifest components: missing ones throw NameNotFoundException like Android.
+fn component_info(vm: &mut Vm, kind: &str, cls: &str, info_cls: &str) -> VR<Ref> {
+    let found = st(vm).components.iter().find(|c| (c.0 == kind || (kind == "activity" && c.0 == "activity-alias")) && c.1 == cls).cloned();
+    let Some((_, _, meta)) = found else {
+        let n = cls.trim_start_matches('L').trim_end_matches(';').replace('/', ".");
+        return Err(vm.throw("Landroid/content/pm/PackageManager$NameNotFoundException;", &n));
+    };
+    let r = vm.alloc(info_cls)?;
+    let pkg = st(vm).package.clone();
+    let ps = vm.str(&pkg)?;
+    vm.xset(r, "packageName", ps as u64);
+    if kind == "application" {
+        vm.xset(r, "targetSdkVersion", 30);
+    } else {
+        let n = vm.str(&cls.trim_start_matches('L').trim_end_matches(';').replace('/', "."))?;
+        vm.xset(r, "name", n as u64);
+    }
+    if !meta.is_empty() {
+        let b = vm.alloc("Landroid/os/Bundle;")?;
+        vm.invoke_host("Landroid/os/Bundle;", "<init>", "()V", &[b])?;
+        for (k, v) in meta {
+            let key = vm.str(&k)?;
+            let val = match v.as_str() {
+                "true" | "false" => boxed(vm, "Ljava/lang/Boolean;", (v == "true") as u64)?,
+                _ => match v.parse::<i32>() {
+                    Ok(i) if !v.starts_with('@') => boxed(vm, "Ljava/lang/Integer;", i as u32 as u64)?,
+                    _ => vm.str(&v)?,
+                },
+            };
+            map_put(vm, b, key, val)?;
+        }
+        vm.xset(r, "metaData", b as u64);
+    }
+    Ok(r)
 }

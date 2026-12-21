@@ -168,6 +168,8 @@ pub struct Droid {
     pub sounds: HashMap<i32, String>,
     pub next_sound: i32,
     pub perms: Vec<String>,
+    /// Manifest components: (tag, class descriptor, meta-data name/value pairs). The application itself uses an empty descriptor.
+    pub components: Vec<(String, String, Vec<(String, String)>)>,
     pub wake: Option<Instant>,
     pub receivers: Vec<(Ref, Ref)>,
     pub layout_gen: u64,
@@ -227,6 +229,7 @@ impl Droid {
             sounds: HashMap::new(),
             next_sound: 1,
             perms: vec![],
+            components: vec![],
             wake: None,
             receivers: vec![],
             layout_gen: 0,
