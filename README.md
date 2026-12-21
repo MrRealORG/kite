@@ -17,7 +17,7 @@ The demo APKs (Orbit Tap, Pocket Counter, Prism and Online) are not shipped in t
 
 ## What changed in 0.7.0
 
-* 50 F-Droid APKs were probed on Linux. 14 respond to taps, 17 open without confirmed interaction, 13 open with problems, 4 fail to start and 2 have no launcher activity. See [COMPATIBILITY.md](COMPATIBILITY.md) for each app.
+* 50 F-Droid APKs were probed on Linux. 15 respond to taps, 18 open without confirmed interaction, 11 open with problems, 4 fail to start and 2 have no launcher activity. See [COMPATIBILITY.md](COMPATIBILITY.md) for each app.
 * The player shows images from the APK's res/ and assets/ folders and bitmaps the app decodes, and lays out more of the standard widgets.
 * The interpreter covers more of java.lang, java.util, java.text and the Android framework. An ARM64 interpreter with JNI and libc shims replaces the earlier straight-line translator.
 

@@ -9,7 +9,8 @@
 * The player shows images from the APK's res/ and assets/ folders (served under /res/) and bitmaps the app decodes (under /bmp/). Bitmap and nine-patch drawable wrappers report the size of their image.
 * The launcher activity starts with an ACTION_MAIN intent, the options menu is reported to the player, and PreferenceManager.setDefaultValues applies XML defaults.
 * Added java.util.StringTokenizer, java.text.MessageFormat.format and unsigned Integer and Long division. printStackTrace output is kept in the player log.
-* COMPATIBILITY.md lists 50 F-Droid APKs: 14 works, 17 opens, 13 partial, 4 fails and 2 N/A.
+* Fixed tap crashes: AlertDialog.getButton returns a button whose click listener replaces the default handling, java.lang.reflect.Array.newInstance builds multi-dimensional arrays, Character.TYPE, Short.TYPE and Byte.TYPE exist, MenuItem.getActionView builds the android:actionViewClass or android:actionLayout view, string arrays whose item names were stripped load, and findViewById(View.NO_ID) returns null. Shopping List Calculator, Open Chaos Chess, Patolli and PhoneFoneFun no longer stop on their first taps.
+* COMPATIBILITY.md lists 50 F-Droid APKs: 15 works, 18 opens, 11 partial, 4 fails and 2 N/A.
 * The README first-run steps no longer refer to an Examples folder, which the ZIP does not contain.
 
 ## 0.6.0

@@ -12,7 +12,7 @@ Status meanings:
 * **fails**: the app stops before its first screen.
 * **N/A**: the APK has no launcher activity, so there is nothing to open.
 
-Totals: 14 works, 17 opens, 13 partial, 4 fails, 2 N/A.
+Totals: 15 works, 18 opens, 11 partial, 4 fails, 2 N/A.
 
 | App | Version | APK | Status | Reason |
 | --- | --- | --- | --- | --- |
@@ -48,15 +48,15 @@ Totals: 14 works, 17 opens, 13 partial, 4 fails, 2 N/A.
 | MK 61/54 emulator | 3.3.1 | com.cax.pmk.ext_331.apk | works | Calculator keys update the display in one of two tries |
 | Mobapp Game | v0.9.8 | io.github.vipaol.mobapp.game_24.apk | opens | SurfaceView game. No tap targets found |
 | Numeric Riddle Generator | 2.1 | com.trianguloy.numericriddlegenerator_7.apk | fails | Fails to start: java.lang.NullPointerException: Attempt to invoke getPath on a null object reference |
-| Open Chaos Chess | 1.9.9 | dev.corruptedark.openchaoschess_53.apk | partial | Opens. Tapping Solo Play stops the app: java.lang.NullPointerException: array access on null |
+| Open Chaos Chess | 1.9.9 | dev.corruptedark.openchaoschess_53.apk | partial | Solo Play opens the game screen, but the board draws incompletely |
 | Page | 1.2 | com.page.bizzle_2.apk | opens | No tap targets found. Text input worked in earlier tests |
-| Patolli | 1.1 | ru.henridellal.patolli_2.apk | partial | Opens. Tapping One player stops the app: java.lang.NullPointerException: array access on null |
-| PhoneFoneFun | 1.3 | com.quaap.phonefonefun_13.apk | partial | Opens. Tapping a keypad button stops the app: java.lang.ArrayIndexOutOfBoundsException: length=0; index=0 |
+| Patolli | 1.1 | ru.henridellal.patolli_2.apk | partial | One player opens the game screen, but the board is not drawn |
+| PhoneFoneFun | 1.3 | com.quaap.phonefonefun_13.apk | opens | Keypad and phrase buttons no longer stop the app. They speak through text to speech, which KITE does not play, so the screen does not change |
 | PipePanic | 0.21 | org.olgsoft.apipepanic_21.apk | fails | Fails to start: java.lang.IllegalArgumentException: View android.widget.LinearLayout@28 is not a sliding drawer |
 | Red Screen | 1.2 | org.vi_server.red_screen_3.apk | opens | Red background shown. Brightness and wake lock are not applied |
 | RPN | 2.0.4 | com.ath0.rpn_18.apk | works | Keypad input updates the stack |
 | Scribe4 | 1.2.1 | eu.veldsoft.scribe4_4.apk | opens | WebView content. Interaction unverified |
-| Shopping List Calculator | 2.5 | io.github.buildsbyben.shoppinglistcalc_34.apk | partial | Opens. Tapping + Item stops the app: java.lang.NullPointerException: Attempt to invoke setOnClickListener on a null object reference |
+| Shopping List Calculator | 2.5 | io.github.buildsbyben.shoppinglistcalc_34.apk | works | + Item adds an item row and the totals respond |
 | Signboard: big text display | 1.4 | com.veszelovszki.signboard_7.apk | opens | Canvas text view. Editing unverified |
 | Simple Chess Clock | 2.12.0 | com.chessclock.android_31.apk | opens | The tap harness did not reach its four buttons |
 | Sleep Timer | 1.6.3 | fr.smarquis.sleeptimer_16300.apk | N/A | No launcher activity, so there is no home screen entry to open |
