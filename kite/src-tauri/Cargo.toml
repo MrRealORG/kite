@@ -1,6 +1,6 @@
 [package]
 name = "kite"
-version = "0.1.0"
+version = "0.2.0"
 description = "Kite: the control panel and APK installer for AndroidLite"
 edition = "2021"
 license = "Apache-2.0"
@@ -25,3 +25,10 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[dependencies.kite-core]
+path = "../core"
+
+[target.'cfg(windows)'.dependencies]
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.58", default-features = false }

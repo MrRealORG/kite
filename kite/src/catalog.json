@@ -178,5 +178,61 @@
     "sha256": "c9dbd0595154e369f72fa9ef0d5022e57b704d18753788c30c95b283d8bf5646",
     "icon": "/org.andstatus.game2048/en-US/icon_ROdCNp8h4h-a6RUftcVBVybdLCVX0yPsdXq0dAO-s_s=.png",
     "iconHash": "44e742369f21e21f9ae9151fb5c5415726dd2c2557d323ec757ab47403beb3fb"
+  },
+  {
+    "id": "org.asafonov.blockbuster",
+    "name": "Block'Buster",
+    "genre": "Arcade",
+    "game": true,
+    "version": "1.6",
+    "size": 194037,
+    "file": "org.asafonov.blockbuster_12.apk",
+    "sha256": "26d763ba7360fe0b4bde3e571b7bd92d8a2a05e695f5835e12421e38cfc204d1",
+    "icon": "/org.asafonov.blockbuster/en-US/icon_ej2sf9Oh-O-HJrzGDLyLXGHor-1yR2N0No4B5ia3zck=.png",
+    "iconHash": "7a3dac7fd3a1f8ef8726bcc60cbc8b5c61e8afed72476374368e01e626b7cdc9",
+    "core": "assets/",
+    "controls": "Enter to start · ← → to move · Space to pause"
+  },
+  {
+    "id": "org.asafonov.accelerace",
+    "name": "Accelerrace",
+    "genre": "Racing",
+    "game": true,
+    "version": "0.12",
+    "size": 911070,
+    "file": "org.asafonov.accelerace_12.apk",
+    "sha256": "fe705a1599e6ce0c86f6a288bc361c9ffb3f6885dcfcc0baacca1921fe7a5a9e",
+    "icon": "/org.asafonov.accelerace/en-US/icon_1-JUBIKVt1qCmwSzok5zi_dszHsq44jBkD09sby5y8I=.png",
+    "iconHash": "d7e254048295b75a829b04b3a24e738bf76ccc7b2ae388c1903d3db1bcb9cbc2",
+    "core": "assets/",
+    "controls": "A / D or ← → to steer"
+  },
+  {
+    "id": "io.github.lufte.lona",
+    "name": "Lona",
+    "genre": "Arcade",
+    "game": true,
+    "version": "1.0.2",
+    "size": 1858446,
+    "file": "io.github.lufte.lona_10002.apk",
+    "sha256": "f0a384883e3a66723da1abca2f978cca89ddc1ed5061b57508a7ee18a9ac9089",
+    "icon": "/icons/io.github.lufte.lona.10002.png",
+    "iconHash": "d1b8410404536381bfcf5857ea363eb75910d12990199c4f953ebe7b4b8e7d32",
+    "core": "assets/www/",
+    "controls": "Click Play · Space or click to turn"
+  },
+  {
+    "id": "io.github.lunchwine.spacetraderclassic",
+    "name": "Space Trader Classic",
+    "genre": "Strategy",
+    "game": true,
+    "version": "0.9.5",
+    "size": 1262670,
+    "file": "io.github.lunchwine.spacetraderclassic_905.apk",
+    "sha256": "87cbbb0a085e035b4d0f2883683541738a0ac484c088d4987ba4e6679a742ac6",
+    "icon": "/io.github.lunchwine.spacetraderclassic/en-US/icon_T3MZ2NKTHfoqAl59QDDABoCtgIAWqWhaHeg-7tzPJws=.png",
+    "iconHash": "4f7319d8d2931dfa2a025e7d4030c00680ad808016a9685a1de83eeedccf270b",
+    "core": "assets/",
+    "controls": "Mouse and keyboard"
   }
 ]

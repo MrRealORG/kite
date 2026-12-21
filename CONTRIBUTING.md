@@ -7,3 +7,15 @@ Record launch time separately for a cold and warm start. Identify the last worki
 For code changes use Node 22 and stable Rust on Windows. From kite/ run npm ci, npx tauri icon public/app-icon.svg, npm run build, then cargo test --manifest-path src-tauri/Cargo.toml. For the optional UI checks, install Python Playwright and its Chromium browser and run python scripts/store_check.py. This exercises the built frontend with mock engine state. Test the installed Windows app separately.
 
 Catalog updates should include an upstream package link, exact version, matching x86-64 or universal ABI, source and icon hashes verified against the F-Droid index, and an explanation of redistribution rights. Do not change test labels for promotions.
+
+## KITE Core
+
+From kite/, run these checks with Python Playwright and Chromium installed. The last step downloads just the four pinned game APKs into an ignored test folder and runs their web content in Chromium. Omit --download to use existing files named as in src/catalog.json. The probe reads the original APKs directly.
+
+```sh
+cargo test --manifest-path core/Cargo.toml
+cargo build --manifest-path core/Cargo.toml --example probe
+python scripts/core_check.py core/target/fixtures --download
+```
+
+For a new title, confirm the APK carries its own offline web entry point. Set core to its asset directory with a trailing slash and supply controls in the catalog. Add a reproducible input test. On Windows, verify a first launch, reopen from cache, local APK import, independent close and keyboard controls without a running Android VM. Keep the hash checks, content policy and process boundary intact.

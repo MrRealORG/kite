@@ -1,8 +1,8 @@
 # Kite
 
-The control panel and APK installer for AndroidLite, on Windows 10 (2004+) and 11.
+KITE Core, storefront and AndroidLite control panel, on Windows 10 (2004+) and 11.
 
-- Double-click any `.apk`, `.xapk`, `.apks` or `.apkm`: Kite reads it, installs it, checks that
+- KITE Core opens four pinned APK builds directly (see the [project overview](../README.md)). For other packages, double-click an `.apk`, `.xapk`, `.apks` or `.apkm`: Kite reads it, installs it, checks that
   Android really has it, and opens it in its own window. If the same app is already installed,
   it just opens it. On a failure the kite's string snaps and the reason is shown in plain words.
 - The panel: start or stop Android, your apps (open, uninstall, search), Engine settings

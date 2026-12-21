@@ -398,3 +398,24 @@
     margin-top: 14px;
   }
 }
+.kt-quick .kt-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.kt-quick article:nth-child(n + 3) {
+  border-top: 1px solid #eff0f3;
+}
+.kt-get[data-core='yes'] {
+  background: #174df6;
+  color: white;
+}
+.kt-get[data-core='yes']:hover {
+  background: #103acf;
+}
+@media (max-height: 585px) {
+  .kt nav {
+    gap: 1px;
+  }
+  .kt hr {
+    margin-block: 6px;
+  }
+}

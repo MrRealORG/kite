@@ -17,6 +17,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 mod catalog;
+#[cfg(windows)]
+mod player;
 
 #[tauri::command]
 async fn store_install(app: AppHandle, id: String) -> Result<(), String> {
@@ -721,7 +723,25 @@ fn show_panel(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+// All entry points (store, file association, file picker and drops) share the same route.
+// The child checks the bytes again before opening a window, even for direct CLI use.
 fn show_installer(app: &AppHandle, file: &Path) -> tauri::Result<()> {
+    #[cfg(windows)]
+    if let Ok(Some(_)) = kite_core::Game::open(file) {
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg("--kite-core")
+            .arg(file.canonicalize()?)
+            .spawn()?;
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                if !status.success() {
+                    let _ = handle.emit("kite://core-error", "KITE Core closed unexpectedly. Check WebView2 and try again.");
+                }
+            }
+        });
+        return Ok(());
+    }
     let n = NEXT_INSTALLER.fetch_add(1, Ordering::Relaxed);
     let url = format!(
         "index.html?mode=install&file={}",
@@ -781,6 +801,15 @@ fn open_for(app: &AppHandle, args: &[String]) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--kite-core")) {
+        let Some(path) = std::env::args_os().nth(2) else { std::process::exit(2) };
+        if let Err(error) = player::run(Path::new(&path)) {
+            eprintln!("KITE Core: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         // A second kite.exe (another double-clicked APK) hands its files to this one, so
         // there is only ever one Kite process in memory.

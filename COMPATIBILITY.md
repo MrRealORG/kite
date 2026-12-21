@@ -1,5 +1,18 @@
 # Compatibility observations
 
+## KITE Core • Linux x86-64 and headless Chromium
+
+The Rust loader served resources from these exact F-Droid APKs with the desktop content policy. The checks used a 480 × 760 viewport. They verify startup and an interaction. Windows WebView2, long sessions, audio, saved games and frame rates still need testing.
+
+| APK | Version | Interaction observed |
+| --- | --- | --- |
+| org.asafonov.blockbuster | 1.6 | Enter started a game and the right arrow moved the paddle |
+| org.asafonov.accelerace | 0.12 | A moved the car left |
+| io.github.lufte.lona | 1.0.2 | Play opened the game and Space reversed direction |
+| io.github.lunchwine.spacetraderclassic | 0.9.5 | Created a commander and reached System Info |
+
+## Lunaria • earlier 15-title test
+
 Linux x86-64, Lunaria 2026.12.12, headless Mesa software EGL. These are direct runtime smoke tests using the APKs pinned in kite/src/catalog.json on 2026-12-21. No Windows or DSA result is implied. No tested title reached verified interactive use.
 
 | Package | Result in this environment |

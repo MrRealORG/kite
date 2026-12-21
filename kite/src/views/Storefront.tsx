@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   FlaskConical,
+  Zap,
   ArrowRight,
   ArrowUpRight,
   Bookmark,
@@ -23,7 +24,7 @@ import catalog from '../catalog.json';
 import '@fontsource-variable/inter';
 import './store.css';
 
-const pages = { Discover: Compass, Apps: LayoutGrid, Games: Gamepad2, Saved: Bookmark };
+const pages = { Discover: Compass, Instant: Zap, Apps: LayoutGrid, Games: Gamepad2, Saved: Bookmark };
 type Page = keyof typeof pages;
 type Entry = (typeof catalog)[number];
 type Props = {
@@ -104,14 +105,14 @@ export default function Storefront({
     if (busy) return;
     modal.current?.close();
     if (!inApp) return say('Preview only. Use the Windows app to install or launch.');
-    if (!hasEngine) {
+    if (!item.core && !hasEngine) {
       onLibrary();
       say('Set up Android in Library first.');
       return;
     }
     setBusy(item.id);
     try {
-      if (installed(item)) await engine.launch(item.id);
+      if (!item.core && installed(item)) await engine.launch(item.id);
       else {
         const { invoke } = await import('@tauri-apps/api/core');
         await invoke('store_install', { id: item.id });
@@ -145,9 +146,16 @@ export default function Storefront({
     }
   }
   const action = (item: Entry) => (
-    <button className="kt-get" disabled={!!busy || hasEngine === undefined} onClick={() => install(item)}>
+    <button
+      className="kt-get"
+      data-core={item.core ? 'yes' : undefined}
+      disabled={!!busy || (!item.core && hasEngine === undefined)}
+      onClick={() => install(item)}
+    >
       {busy === item.id ? (
         <LoaderCircle aria-label="Working" className="animate-spin" />
+      ) : item.core ? (
+        'Play'
       ) : installed(item) ? (
         'Open'
       ) : (
@@ -157,7 +165,7 @@ export default function Storefront({
   );
   const icon = (item: Entry) => <img alt="" src={'/icons/' + item.id + '.png'} />;
   const section = (items: Entry[], title: string, target?: Page) => (
-    <section>
+    <section className={target === 'Instant' || (!query && page === 'Instant') ? 'kt-quick' : undefined}>
       <div className="kt-heading">
         <h2>{title}</h2>
         {target && (
@@ -173,7 +181,10 @@ export default function Storefront({
               {icon(item)}
               <span>
                 <strong title={item.name}>{item.name}</strong>
-                <small>{item.genre}</small>
+                <small>
+                  {item.genre}
+                  {item.core && ' · Core'}
+                </small>
               </span>
             </button>
             {action(item)}
@@ -191,9 +202,11 @@ export default function Storefront({
   const matches = catalog.filter((i) =>
     term
       ? [i.name, i.genre, i.id].some((t) => t.toLowerCase().includes(term))
-      : page === 'Saved'
-        ? saved.includes(i.id)
-        : i.game === (page === 'Games'),
+      : page === 'Instant'
+        ? !!i.core
+        : page === 'Saved'
+          ? saved.includes(i.id)
+          : i.game === (page === 'Games'),
   );
   const nav = (p: Page) => {
     const Icon = pages[p];
@@ -213,6 +226,7 @@ export default function Storefront({
         </div>
         <nav>
           {nav('Discover')}
+          {nav('Instant')}
           {nav('Apps')}
           {nav('Games')}
           <hr />
@@ -237,7 +251,7 @@ export default function Storefront({
           </button>
           <button onClick={onLibrary} className="kt-state">
             <i data-live={running} />
-            {hasEngine === false ? 'Set up Android' : running ? 'Engine online' : status?.state || 'Checking…'}
+            {hasEngine === false ? 'Set up Android' : running ? 'Android online' : status?.state || 'Checking…'}
           </button>
         </nav>
       </aside>
@@ -277,7 +291,7 @@ export default function Storefront({
               Preparing {catalog.find((i) => i.id === busy)?.name || 'local APK'}…
             </p>
           )}
-          {hasEngine === false && (
+          {hasEngine === false && !term && page === 'Apps' && (
             <button onClick={onLibrary} className="kt-note">
               Set up AndroidLite for standard installs <ArrowRight />
             </button>
@@ -285,18 +299,31 @@ export default function Storefront({
           {page === 'Discover' && !term ? (
             <>
               <div className="kt-hero">
-                <div className="kt-kicker">KITE COLLECTION</div>
-                <h1>Free to play.</h1>
-                <p>Open-source games for your desktop.</p>
-                <button onClick={() => go('Games')}>
-                  Explore games <ArrowRight />
+                <div className="kt-kicker">KITE CORE</div>
+                <h1>Instant play.</h1>
+                <p>Four games. No Android setup.</p>
+                <button onClick={() => go('Instant')}>
+                  Play with Core <ArrowRight />
                 </button>
               </div>
+              {section(
+                catalog.filter((i) => i.core),
+                'Instant games',
+                'Instant',
+              )}
               {section(catalog.filter((i) => !i.game).slice(0, 6), 'Essential apps', 'Apps')}
-              {section(catalog.filter((i) => i.game).slice(0, 6), 'Games to try', 'Games')}
+              {section(catalog.filter((i) => i.game && !i.core).slice(0, 6), 'Games to try', 'Games')}
             </>
           ) : (
-            section(matches, term ? 'Search results' : page)
+            <>
+              {section(matches, term ? 'Search results' : page)}
+              {page === 'Instant' && !term && (
+                <p className="kt-empty">
+                  KITE Core opens the web game inside each supported APK in its own window. The first launch
+                  downloads the game from F-Droid. Open a title for controls.
+                </p>
+              )}
+            </>
           )}
         </div>
       </main>
@@ -317,7 +344,17 @@ export default function Storefront({
             >
               F-Droid <ArrowUpRight />
             </button>
-            <p>Compatibility untested. KITE checks the download before opening the installer.</p>
+            {selected.core ? (
+              <>
+                <p>
+                  <strong>KITE Core</strong> · Experimental
+                </p>
+                <p>{selected.controls}</p>
+                <p>Plays the bundled web game without AndroidLite. Android-only features may be unavailable.</p>
+              </>
+            ) : (
+              <p>Requires AndroidLite. Compatibility untested.</p>
+            )}
             <div className="kt-actions">
               {action(selected)}
               <button aria-pressed={saved.includes(selected.id)} onClick={() => bookmark(selected.id)}>

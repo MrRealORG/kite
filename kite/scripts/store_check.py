@@ -28,8 +28,13 @@ with sync_playwright() as pw:
             page.screenshot(path=Path(directory)/('KITE-'+name+'.png'))
     page.locator('.kt-get:enabled').first.wait_for()
     capture('Store')
-    click('Explore games')
-    assert page.locator('.kt-info').count() == 7
+    click('Play with Core')
+    assert page.locator('.kt-info').count() == 4
+    click("Block'Buster")
+    page.get_by_text('Enter to start', exact=False).wait_for()
+    page.keyboard.press('Escape')
+    click('Games')
+    assert page.locator('.kt-info').count() == 11
     page.keyboard.press('Control+k')
     page.keyboard.type('Fennec')
     assert page.locator('.kt-info').count() == 1
@@ -52,6 +57,9 @@ with sync_playwright() as pw:
     assert page.locator('.kt-scroll').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
     click('Test lab')
     page.keyboard.press('Escape')
+    page.goto('http://kite.test/?noengine=1')
+    click('Instant')
+    assert page.locator('button[data-core=yes]:enabled').count() == 4
     page.goto('http://kite.test/?demo=gpu')
     click('Library')
     page.get_by_text('AndroidLite graphics failed').wait_for()

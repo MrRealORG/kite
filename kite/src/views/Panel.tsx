@@ -44,6 +44,14 @@ export default function Panel() {
     setTimeout(() => setToast(t => (t?.text === text ? undefined : t)), bad ? 6000 : 2600);
   }, []);
 
+  useEffect(() => {
+    if (!inApp) return;
+    const off = import('@tauri-apps/api/event').then(({listen}) =>
+      listen<string>('kite://core-error', event => say(event.payload, true))
+    );
+    return () => { void off.then(stop => stop()); };
+  }, [say]);
+
   const refresh = useCallback(() => {
     engine
       .status()

@@ -1,0 +1,171 @@
+//! Offline asset runtime. Only byte-identical, catalogued APKs can enter this path.
+//! All reads are from the same verified byte buffer. Never extract APK files to disk.
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{Cursor, Read},
+    path::Path,
+};
+use zip::ZipArchive;
+
+const MAX_APK: u64 = 8 * 1024 * 1024;
+const MAX_ASSETS: u64 = 16 * 1024 * 1024;
+pub const POLICY:&str="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'";
+
+#[derive(Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    size: u64,
+    sha256: String,
+    core: Option<String>,
+}
+
+fn profiles() -> Vec<Profile> {
+    serde_json::from_str::<Vec<Profile>>(include_str!("../../src/catalog.json"))
+        .expect("embedded KITE catalog")
+        .into_iter()
+        .filter(|p| p.core.is_some())
+        .collect()
+}
+
+pub struct Game {
+    pub profile: Profile,
+    files: HashMap<String, Vec<u8>>,
+}
+
+fn mime(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit_once('.')?.1 {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "mp3" => "audio/mpeg",
+        "png" => "image/png",
+        "ini" => "text/plain; charset=utf-8",
+        _ => return None,
+    })
+}
+
+fn safe_path(path: &str) -> bool {
+    !path.contains(['\\', ':', '%', '\0'])
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+impl Game {
+    pub fn open(path: &Path) -> Result<Option<Self>, String> {
+        if !path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("apk"))
+        {
+            return Ok(None);
+        }
+        let len = path.metadata().map_err(|e| e.to_string())?.len();
+        let possible: Vec<_> = profiles()
+            .into_iter()
+            .filter(|p| p.size == len && len <= MAX_APK)
+            .collect();
+        if possible.is_empty() {
+            return Ok(None);
+        }
+        let mut data = Vec::with_capacity(len as usize);
+        File::open(path)
+            .and_then(|f| f.take(len + 1).read_to_end(&mut data))
+            .map_err(|e| e.to_string())?;
+        let hash = format!("{:x}", Sha256::digest(&data));
+        let Some(profile) = possible.into_iter().find(|p| p.sha256 == hash) else {
+            return Ok(None);
+        };
+        let root = profile.core.as_deref().unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(data)).map_err(|e| e.to_string())?;
+        if zip.len() > 8192 || zip.by_name("AndroidManifest.xml").is_err() {
+            return Err("Invalid APK".into());
+        }
+        let mut files = HashMap::new();
+        let mut budget = MAX_ASSETS;
+        for n in 0..zip.len() {
+            let file = zip.by_index(n).map_err(|e| e.to_string())?;
+            let Some(name) = file.name().strip_prefix(root) else {
+                continue;
+            };
+            if file.is_dir() || mime(name).is_none() {
+                continue;
+            }
+            if !safe_path(name)
+                || file.is_symlink()
+                || file.size() > budget
+                || files.contains_key(name)
+            {
+                return Err("Unsafe or oversized asset".into());
+            }
+            let key = name.to_string();
+            let mut bytes = Vec::new();
+            file.take(budget + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            budget = budget
+                .checked_sub(bytes.len() as u64)
+                .ok_or("Asset limit exceeded")?;
+            files.insert(key, bytes);
+        }
+        if !files.contains_key("index.html") {
+            return Err("Missing entry point".into());
+        }
+        Ok(Some(Self { profile, files }))
+    }
+
+    pub fn asset(&self, path: &str) -> Option<(&'static str, &[u8])> {
+        let key = path.strip_prefix('/')?;
+        if !safe_path(key) {
+            return None;
+        }
+        Some((mime(key)?, self.files.get(key)?.as_slice()))
+    }
+
+    pub fn controls(&self) -> &'static str {
+        match self.profile.id.as_str() {
+            "org.asafonov.accelerace" => include_str!("steer.js"),
+            _ => "",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_are_relative() {
+        for path in [
+            "/abs.png",
+            "../index.html",
+            "a//b.js",
+            "a/../b.js",
+            "c:/x.js",
+            "dir\\x.js",
+            "%2e%2e/foo.js",
+        ] {
+            assert!(!safe_path(path));
+        }
+        assert!(safe_path("images/car.png"));
+    }
+    #[test]
+    fn no_unpinned_entries() {
+        let apps = profiles();
+        assert!(!apps.is_empty());
+        for p in apps {
+            assert!(p.size > 0 && p.size <= MAX_APK && p.sha256.len() == 64);
+            assert!(matches!(p.core.as_deref(), Some("assets/" | "assets/www/")));
+        }
+    }
+    #[test]
+    fn same_size_is_not_a_match() {
+        let p = profiles().remove(0);
+        let tmp = std::env::temp_dir().join(format!("kite-test-{}.apk", std::process::id()));
+        std::fs::write(&tmp, vec![0; p.size as usize]).unwrap();
+        assert!(Game::open(&tmp).unwrap().is_none());
+        std::fs::remove_file(tmp).unwrap();
+    }
+}
