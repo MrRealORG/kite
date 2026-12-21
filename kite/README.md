@@ -1,4 +1,4 @@
-# Building KITE 0.3.0
+# Building KITE 0.4.0
 
 Use Windows 10 or 11 x64, Node 22, Rust stable, Visual Studio C++ build tools and WebView2. Run these commands from the kite directory.
 
@@ -13,7 +13,7 @@ npx tauri build
 
 The portable executable and NSIS installer are built under src-tauri/target/release. Browser previews show the real catalog. File selection, the offline library and launch require the desktop build. See [test instructions](../CONTRIBUTING.md).
 
-Core 0.2 is embedded in the 0.3 launcher. The historical application identifier is kept to preserve existing bookmarks and cache paths. A package removal leaves player settings and saves in %LOCALAPPDATA%/Kite/Players. APKs are downloaded separately. The Rust code verifies the pinned archive bytes before decoding, then serves resources to a per-title WebView2 window. The bytecode decoder assumes those exact inputs. Do not use it as a general DEX parser.
+Core 0.2 is embedded in the 0.4 launcher. The historical application identifier is kept to preserve existing bookmarks and cache paths. A package removal leaves player settings and saves in %LOCALAPPDATA%/Kite/Players. APKs are downloaded separately. The Core loader verifies the pinned archive bytes before decoding, then serves resources to a per-title WebView2 window. The bytecode decoder assumes those exact inputs. Do not use it as a general DEX parser.
 ## Credits
 
 Animated parts from React Bits (ShinyText, GradientText, SpotlightCard, StarBorder, ClickSpark,

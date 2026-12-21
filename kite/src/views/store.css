@@ -780,3 +780,181 @@ details small {
   transition: none !important;
   animation: none !important;
 }
+.desktopBtn {
+  width: 100%;
+  margin: -8px 0 20px;
+}
+.detail .close {
+  z-index: 3;
+}
+.flight {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: #08153755;
+  animation: arrive 0.2s both;
+}
+.flightCard {
+  background: var(--bg);
+  border-radius: 24px;
+  width: 408px;
+  overflow: hidden;
+  box-shadow: 0 20px 70px #07163530;
+  animation: rise 0.36s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+.flightSky {
+  height: 210px;
+  position: relative;
+  overflow: hidden;
+  background: #145af0 url("/coast.webp") 65% center/cover;
+}
+.flying {
+  position: absolute;
+  height: 140%;
+  left: 40%;
+  top: 40%;
+  transform: translate(-50%, -42%);
+}
+.caption {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  align-items: center;
+  padding: 22px 12px;
+}
+.caption img {
+  width: 26px;
+}
+.caption strong {
+  font-size: 18px;
+  letter-spacing: -0.04em;
+}
+.caption .spin {
+  color: var(--blue);
+}
+.flightCard > small {
+  text-align: center;
+  padding: 0 10px 20px;
+  margin-top: -8px;
+}
+.welcome {
+  background: var(--bg);
+  animation: depart 1.08s both;
+  pointer-events: none;
+}
+.welcome .flightCard {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.welcome .flightSky {
+  height: 100%;
+  background-position: 60% 50%;
+}
+.welcome .flying {
+  height: 90%;
+  left: 40%;
+  animation: lift 1.15s cubic-bezier(0.22, 0.65, 0.3, 1) both;
+}
+.welcome .caption {
+  position: absolute;
+  top: 14%;
+  left: 8%;
+  color: white;
+}
+.welcome .caption strong {
+  font-size: clamp(52px, 6vw, 95px);
+  letter-spacing: -0.06em;
+  font-weight: 930;
+}
+.welcome .caption img {
+  filter: brightness(0) invert(1);
+  width: 60px;
+}
+.broken {
+  margin: -30px -30px 22px;
+  height: 152px;
+  background-position: 55% 55%;
+  display: grid;
+  place-items: center;
+  color: white;
+}
+.broken .flying {
+  top: 32%;
+}
+.broken > svg.lucide {
+  width: 45px;
+  height: 45px;
+}
+.detail:has(.broken) .close {
+  background: #fff;
+  color: #192348;
+}
+.detail p {
+  overflow-wrap: anywhere;
+}
+.detail .actions:last-child {
+  margin-bottom: 0;
+}
+dialog[open] {
+  animation: rise 0.22s ease-out;
+}
+main > section,
+main > .heading,
+main > .empty,
+.toast {
+  animation: arrive 0.23s ease-out;
+}
+.entry .icon {
+  transition: transform 0.2s ease-out;
+}
+.entry:hover .icon {
+  transform: translateY(-2px) rotate(-3deg);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lift {
+  from {
+    transform: translate(-80%, 20%) rotate(-24deg);
+  }
+  to {
+    transform: translate(-40%, -48%) rotate(9deg);
+  }
+}
+@keyframes depart {
+  0%,
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+[data-motion="reduced"] .flightCard,
+[data-motion="reduced"] dialog,
+[data-motion="reduced"] main > * {
+  animation: none;
+}
+[data-motion="reduced"] .entry:hover .icon {
+  transform: none;
+}

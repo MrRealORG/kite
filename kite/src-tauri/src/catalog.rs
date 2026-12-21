@@ -9,6 +9,7 @@ use std::{
 
 #[derive(Deserialize)]
 struct Package {
+    name: String,
     id: String,
     file: String,
     size: u64,
@@ -168,4 +169,8 @@ pub fn import(source: &Path, dir: &Path) -> Result<PathBuf, String> {
         let _ = fs::remove_file(part);
     }
     result
+}
+
+pub fn title(id: &str) -> Result<String, String> {
+    Ok(lookup(id)?.name)
 }

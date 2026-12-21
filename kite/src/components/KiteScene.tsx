@@ -88,7 +88,7 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
 
       // Wind: gentle when floating, gusty while working.
       const gust = m === 'climb' ? 1.6 : 1;
-      alt = lerp(alt, m === 'soar' ? 0.95 : want, Math.min(1, dt * 2.2));
+      alt = lerp(alt, m === 'soar' ? 0.49 : want, Math.min(1, dt * 2.2));
       let k: P = {
         x: 262 + 16 * Math.sin(t * 0.6 * gust) + 5 * Math.sin(t * 1.9 * gust),
         y: lerp(212, 64, alt) + 9 * Math.sin(t * 0.9 * gust) + 3 * Math.sin(t * 2.6)
@@ -107,7 +107,7 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
 
       if (m === 'fall') {
         if (!fallStart) fallStart = { k, rot, snap: quad(ANCHOR, control, k, 0.55) };
-        const f = since;
+        const f = Math.max(0, since - 0.22);
         const g = 260;
         k = {
           x: fallStart.k.x + 46 * f + 14 * Math.sin(f * 5),
@@ -163,11 +163,11 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
       });
 
       if (sparks.current) {
-        const show = m === 'soar' && since > 1.2 && since < 2.6;
-        sparks.current.setAttribute('opacity', show ? String(1 - (since - 1.2) / 1.4) : '0');
+        const show = m === 'soar' && since > 0.9 && since < 1.9;
+        sparks.current.setAttribute('opacity', show ? String(1 - (since - 0.9)) : '0');
         sparks.current.setAttribute(
           'transform',
-          `translate(${k.x} ${k.y}) scale(${show ? 0.6 + (since - 1.2) * 1.1 : 0.6})`
+          `translate(${k.x} ${k.y}) scale(${show ? 0.6 + (since - 0.9) * 1.1 : 0.6})`
         );
       }
 

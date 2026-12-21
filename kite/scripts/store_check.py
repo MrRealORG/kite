@@ -91,3 +91,35 @@ with sync_playwright() as pw:
     page.get_by_text('Unsupported APK',exact=False).wait_for()
     assert not errors,errors
     print("Simulated desktop events passed")
+    page.keyboard.press('Escape')
+    page.add_init_script("""(()=>{
+      window.calls=[]
+      const later=()=>{const t=window.__TAURI_INTERNALS__, orig=t.invoke
+      t.invoke=async(cmd,args)=>{
+        calls.push([cmd,args])
+        if(cmd==='pending')return ['shortcut:android:org.example.demo']
+        if(cmd==='android_status')return [true,[{package:'org.example.demo',name:'Demo application'}]]
+        if(cmd==='open_android')return 'android:'+args.id
+        if(cmd==='desktop'||cmd==='associate')return
+        return orig(cmd,args)
+      }}
+      document.addEventListener('readystatechange',()=>{if(document.readyState==='interactive')later()})
+    })()""")
+    page.reload()
+    page.wait_for_function("() => calls.some(([c,a])=>c==='open_android'&&a.id==='org.example.demo')")
+    page.locator('nav button').filter(has_text='Library').click()
+    page.get_by_label('Pin Demo application').click()
+    assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='android:org.example.demo')")
+    click('Settings')
+    click('Software')
+    click('Start Android')
+    page.wait_for_function("() => calls.some(([c,a])=>c==='open_android'&&a.software)")
+    click('Add KITE')
+    click('Register KITE')
+    assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='')&&calls.some(([c])=>c==='associate')")
+    click('Discover')
+    click('Expression Evaluator')
+    click('Add to desktop')
+    assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='dudeofx.eval')")
+    assert not errors, errors
+    print('Android library, GPU preference and shortcut commands passed with simulated IPC')
