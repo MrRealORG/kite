@@ -1411,3 +1411,131 @@ pub fn register_atomic_arrays(vm: &mut Vm) {
         ("getAndIncrement", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i64; atom_set(vm, a[0], a[1], o.wrapping_add(1) as u64)?; o as u64 })),
     ]);
 }
+
+// ---- java.util.StringTokenizer, java.text.MessageFormat.format, unsigned int division ----
+fn tok_list(vm: &mut Vm, r: Ref) -> VR<Ref> {
+    let l = vm.xget(r, "toks") as Ref;
+    if l == 0 {
+        return Err(vm.npe("StringTokenizer"));
+    }
+    Ok(l)
+}
+fn tok_split(s: &str, delims: &str) -> Vec<String> {
+    s.split(|c: char| delims.contains(c)).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+fn tok_init(vm: &mut Vm, a: &[u32]) -> VR<u64> {
+    let s = if a[1] != 0 { tostring(vm, a[1])? } else { return Err(vm.npe("StringTokenizer")) };
+    let d = if a.len() > 2 && a[2] != 0 { tostring(vm, a[2])? } else { " \t\n\r\x0c".to_string() };
+    let l = vm.alloc("Ljava/util/ArrayList;")?;
+    let mut refs = vec![];
+    for t in tok_split(&s, &d) {
+        refs.push(vm.str(&t)?);
+    }
+    *super::jlib::list(vm, l)? = refs;
+    vm.xset(a[0], "toks", l as u64);
+    vm.xset(a[0], "rest", a[1] as u64);
+    vm.xset(a[0], "pos", 0);
+    Ok(0)
+}
+fn tok_next(vm: &mut Vm, r: Ref) -> VR<u64> {
+    let l = tok_list(vm, r)?;
+    let pos = vm.xget(r, "pos") as usize;
+    let item = super::jlib::list(vm, l)?.get(pos).copied();
+    match item {
+        Some(t) => {
+            vm.xset(r, "pos", (pos + 1) as u64);
+            Ok(t as u64)
+        }
+        None => Err(vm.throw("Ljava/util/NoSuchElementException;", "")),
+    }
+}
+fn tok_has(vm: &mut Vm, r: Ref) -> VR<u64> {
+    let l = tok_list(vm, r)?;
+    let pos = vm.xget(r, "pos") as usize;
+    Ok((pos < super::jlib::list(vm, l)?.len()) as u64)
+}
+fn message_format(vm: &mut Vm, pattern: &str, args: Ref) -> VR<String> {
+    let n = if args != 0 { vm.arr(args)?.len() } else { 0 };
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    let mut quoted = false;
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            if chars.peek() == Some(&'\'') {
+                chars.next();
+                out.push('\'');
+            } else {
+                quoted = !quoted;
+            }
+            continue;
+        }
+        if c == '{' && !quoted {
+            let mut spec = String::new();
+            let mut depth = 1;
+            for x in chars.by_ref() {
+                if x == '{' {
+                    depth += 1
+                } else if x == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                spec.push(x);
+            }
+            let idx: usize = spec.split(',').next().unwrap_or("").trim().parse().unwrap_or(usize::MAX);
+            if idx < n {
+                let r = vm.arr(args)?.get(idx).unwrap_or(0) as Ref;
+                out.push_str(&if r == 0 { "null".to_string() } else { tostring(vm, r)? });
+            } else {
+                out.push('{');
+                out.push_str(&spec);
+                out.push('}');
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    Ok(out)
+}
+pub fn register_text_extras(vm: &mut Vm) {
+    vm.reg("Ljava/util/StringTokenizer;", &[
+        ("<init>", tok_init),
+        ("hasMoreTokens", h!(vm, a, tok_has(vm, a[0])?)),
+        ("hasMoreElements", h!(vm, a, tok_has(vm, a[0])?)),
+        ("nextToken()", h!(vm, a, tok_next(vm, a[0])?)),
+        ("nextElement", h!(vm, a, tok_next(vm, a[0])?)),
+        ("nextToken(Ljava/lang/String;)", h!(vm, a, {
+            // re-split what is left with the new delimiters
+            let l = tok_list(vm, a[0])?;
+            let pos = vm.xget(a[0], "pos") as usize;
+            let rest: Vec<Ref> = super::jlib::list(vm, l)?.iter().skip(pos).copied().collect();
+            let mut joined = vec![];
+            for r in rest { joined.push(tostring(vm, r)?); }
+            let d = tostring(vm, a[1])?;
+            let mut refs = vec![];
+            for t in tok_split(&joined.join(" "), &d) { refs.push(vm.str(&t)?); }
+            *super::jlib::list(vm, l)? = refs;
+            vm.xset(a[0], "pos", 0);
+            tok_next(vm, a[0])?
+        })),
+        ("countTokens", h!(vm, a, { let l = tok_list(vm, a[0])?; let pos = vm.xget(a[0], "pos") as usize; super::jlib::list(vm, l)?.len().saturating_sub(pos) as u64 })),
+    ]);
+    vm.reg("Ljava/text/MessageFormat;", &[
+        ("format(Ljava/lang/String;[Ljava/lang/Object;)", h!(vm, a, { let p = tostring(vm, a[0])?; let s = message_format(vm, &p, a[1])?; vm.str(&s)? as u64 })),
+        ("<init>", h!(vm, a, { vm.xset(a[0], "pattern", a[1] as u64); 0 })),
+        ("format(Ljava/lang/Object;)", h!(vm, a, { let p = vm.xget(a[0], "pattern") as Ref; let p = if p != 0 { tostring(vm, p)? } else { String::new() }; let s = message_format(vm, &p, a[1])?; vm.str(&s)? as u64 })),
+    ]);
+    vm.reg("Ljava/lang/Integer;", &[
+        ("divideUnsigned", h!(vm, a, { if a[1] == 0 { return Err(vm.throw("Ljava/lang/ArithmeticException;", "/ by zero")) } (a[0] / a[1]) as u64 })),
+        ("remainderUnsigned", h!(vm, a, { if a[1] == 0 { return Err(vm.throw("Ljava/lang/ArithmeticException;", "/ by zero")) } (a[0] % a[1]) as u64 })),
+        ("compareUnsigned", h!(vm, a, (a[0].cmp(&a[1]) as i32) as u32 as u64)),
+        ("toUnsignedLong", h!(vm, a, a[0] as u64)),
+        ("toUnsignedString(I)", h!(vm, a, vm.str(&a[0].to_string())? as u64)),
+    ]);
+    vm.reg("Ljava/lang/Long;", &[
+        ("divideUnsigned", h!(vm, a, { let (x, y) = (w(a, 0), w(a, 2)); if y == 0 { return Err(vm.throw("Ljava/lang/ArithmeticException;", "/ by zero")) } x / y })),
+        ("remainderUnsigned", h!(vm, a, { let (x, y) = (w(a, 0), w(a, 2)); if y == 0 { return Err(vm.throw("Ljava/lang/ArithmeticException;", "/ by zero")) } x % y })),
+        ("compareUnsigned", h!(vm, a, (w(a, 0).cmp(&w(a, 2)) as i32) as u32 as u64)),
+    ]);
+}

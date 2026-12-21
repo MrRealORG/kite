@@ -1388,7 +1388,14 @@ pub fn register(vm: &mut Vm) {
         ("getCause", h!(vm, a, vm.xget(a[0], "cause"))),
         ("initCause", h!(vm, a, { vm.xset(a[0], "cause", a[1] as u64); a[0] as u64 })),
         ("toString", h!(vm, a, { let s = vm.describe(a[0]); vm.str(&s)? as u64 })),
-        ("printStackTrace", h!(vm, a, 0)),
+        ("printStackTrace", h!(vm, a, {
+            // Apps often swallow exceptions this way; keep a bounded trace in the player log.
+            let msg = vm.describe(a[0]);
+            let at = vm.traces.get(&a[0]).map(|s| format!(" [at {s}]")).unwrap_or_default();
+            let d = super::droid::st(vm);
+            if d.log.len() < 200 { d.log.push(format!("printStackTrace: {msg}{at}")); }
+            0
+        })),
         ("getStackTrace", h!(vm, a, vm.ref_array("[Ljava/lang/StackTraceElement;", vec![])? as u64)),
         ("setStackTrace", h!(vm, a, 0)),
         ("fillInStackTrace", h!(vm, a, a[0] as u64)),
@@ -1542,6 +1549,7 @@ pub fn register(vm: &mut Vm) {
     super::jlib2::register(vm);
     super::jtime::register(vm);
     super::jlib2::register_atomic_arrays(vm);
+    super::jlib2::register_text_extras(vm);
     register_nav(vm);
 }
 pub fn radix(v: i64, r: u32) -> String {
