@@ -1,6 +1,7 @@
-//! Offline asset runtime. Only byte-identical, catalogued APKs can enter this path.
-//! All reads are from the same verified byte buffer. Never extract APK files to disk.
+//! Core loader. Pinned assets and local DEX execution use separate paths.
+//! Local APKs expose only the built-in renderer and a bounded event interface.
 mod dex;
+mod runtime;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,6 +36,8 @@ fn profiles() -> Vec<Profile> {
 pub struct Game {
     pub profile: Profile,
     dex: Option<dex::Dex>,
+    runtime: Option<std::sync::Mutex<runtime::Runtime>>,
+    pub package: Option<String>,
     files: HashMap<String, Vec<u8>>,
 }
 
@@ -58,6 +61,57 @@ fn safe_path(path: &str) -> bool {
 }
 
 impl Game {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        if let Some(game) = Self::open(path)? {
+            return Ok(game);
+        }
+        if !path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("apk"))
+            || !path.is_file()
+        {
+            return Err("Select a standalone APK file.".into());
+        }
+        let bytes = Self::read_local(path)?;
+        Self::from_local(&bytes)
+    }
+    pub fn read_local(path: &Path) -> Result<Vec<u8>, String> {
+        let max = 64u64 << 20;
+        let mut bytes = vec![];
+        let file = File::open(path).map_err(|e| e.to_string())?;
+        if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= max) {
+            return Err("Choose a regular APK under 64 MiB.".into());
+        }
+        file.take(max + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > max {
+            return Err("APK exceeds 64 MiB.".into());
+        }
+        Ok(bytes)
+    }
+    pub fn from_local(bytes: &[u8]) -> Result<Self, String> {
+        let hash = format!("{:x}", Sha256::digest(bytes));
+        let (package, name, vm) = runtime::Runtime::load(bytes)?;
+        let profile = Profile {
+            id: format!("local-{hash}"),
+            sha256: hash,
+            size: bytes.len() as u64,
+            name,
+            core: None,
+        };
+        let files = HashMap::from([(
+            "index.html".into(),
+            include_bytes!("runtime/player.html").to_vec(),
+        )]);
+        Ok(Self {
+            profile,
+            package: Some(package),
+            runtime: Some(std::sync::Mutex::new(vm)),
+            dex: None,
+            files,
+        })
+    }
     pub fn open(path: &Path) -> Result<Option<Self>, String> {
         if !path
             .extension()
@@ -103,6 +157,8 @@ impl Game {
             return Ok(Some(Self {
                 profile,
                 files,
+                runtime: None,
+                package: None,
                 dex: Some(dex::Dex::parse(&bytes)),
             }));
         }
@@ -138,6 +194,8 @@ impl Game {
         Ok(Some(Self {
             profile,
             files,
+            runtime: None,
+            package: None,
             dex: None,
         }))
     }
@@ -151,6 +209,12 @@ impl Game {
     }
 
     pub fn response(&self, path: &str) -> Option<(&'static str, Vec<u8>)> {
+        if let Some(input) = path.strip_prefix("/event/") {
+            return Some((
+                "application/json",
+                self.runtime.as_ref()?.lock().ok()?.event(input),
+            ));
+        }
         if let Some(hex) = path.strip_prefix("/run/") {
             let dex = self.dex.as_ref()?;
             if hex.len() > 192 || hex.len() % 2 != 0 || !hex.is_ascii() {

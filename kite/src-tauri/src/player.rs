@@ -9,7 +9,7 @@ use tao::{
 use wry::{http::Response, NewWindowResponse, WebContext, WebViewBuilder};
 
 pub fn run(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let game = kite_core::Game::open(file)?.ok_or("Unrecognized KITE Core package")?;
+    let game = kite_core::Game::load(file)?;
     let data = std::path::PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Missing local app folder")?,
     )

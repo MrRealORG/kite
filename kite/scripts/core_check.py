@@ -86,7 +86,7 @@ def exercise(page, package):
         raise AssertionError("Add an input test for " + package)
 
 
-def test(browser, item, apk):
+def test(browser, item, apk, interaction=exercise):
     with subprocess.Popen([probe, apk], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         def read(key):
             proc.stdin.write((key + "\n").encode())
@@ -115,7 +115,7 @@ def test(browser, item, apk):
         page.route("**/*", route)
         page.add_init_script(read("controls")[1].decode())
         page.goto("http://kitegame.localhost/index.html")
-        exercise(page, item["id"])
+        interaction(page, item["id"])
         page.close()
         assert not errors, errors
         print("PASS", item["name"], item["version"])

@@ -82,27 +82,32 @@ function Icon({ app }: { app: Item }) {
   return <img alt="" className="icon" src={"/icons/" + app.id + ".png"} />;
 }
 
-type External = { package: string; name: string };
+type External = { id: string; package: string; name: string };
 export default function Storefront() {
-  const [android, setAndroid] = useState<External[]>([]);
-  const [ready, setReady] = useState(false);
+  const [imports, setImports] = useState<External[]>([]);
+  const [removing, setRemoving] = useState("");
   const [flight, setFlight] = useState("");
-  const [software, setSoftware] = useState(
-    localStorage.getItem("kite.gpu") === "software",
-  );
   const [splash, setSplash] = useState(true);
   const [success, setSuccess] = useState(false);
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState("");
-  const GPU = () => localStorage.getItem("kite.gpu") === "software";
-  const refreshAndroid = async () => {
-    if (!native) return;
-    const status = await invoke<[boolean, External[]]>("android_status");
-    if (status) {
-      setReady(status[0]);
-      setAndroid(status[1]);
-    }
+  const refreshLocal = async () => {
+    if (native) setImports((await invoke<External[]>("local_apps")) || []);
   };
+  async function forget(a: External) {
+    if (removing !== a.id) {
+      setRemoving(a.id);
+      return;
+    }
+    try {
+      await invoke("remove_app", { id: a.id });
+      setRemoving("");
+      await refreshLocal();
+      message("Removed the saved APK copy");
+    } catch (e) {
+      report(e);
+    }
+  }
   async function pin(id: string) {
     try {
       if (!native) throw Error("Desktop shortcuts require the Windows build.");
@@ -113,16 +118,6 @@ export default function Storefront() {
       report(e);
     }
   }
-  async function setup() {
-    try {
-      if (!native) throw Error("Run setup in the Windows version of KITE.");
-      await invoke("setup_android");
-      message("Follow the prompts in the setup window");
-    } catch (e) {
-      report(e);
-    }
-  }
-
   const [page, setPage] = useState<Page>("Discover"),
     [query, setQuery] = useState(""),
     [saved, setSaved] = useState(readSaved);
@@ -174,10 +169,11 @@ export default function Storefront() {
   const refresh = async () => {
     if (native) {
       setLibrary(await invoke<string[]>("library"));
-      await refreshAndroid();
+      await refreshLocal();
     }
   };
-  const report = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const report = (e: unknown) =>
+    setError(e instanceof Error ? e.message : String(e));
   function run(id?: string, file?: string) {
     if (!native) {
       setError("Open the Windows version of KITE to download and launch APKs.");
@@ -196,31 +192,24 @@ export default function Storefront() {
         if (!id && !file)
           file = (await invoke<string | null>("pick_apk")) || undefined;
         if (!id && !file) return;
-        const external = id?.startsWith("android:");
+        const local = id?.startsWith("local-");
         setFlight(
-          external
-            ? "Starting Android"
+          local
+            ? "Launching in KITE Core"
             : id
               ? "Opening " + (catalog.find((a) => a.id === id)?.name || "app")
               : "Checking APK",
         );
-        const opened = external
-          ? await invoke<string>("open_android", {
-              id: id!.slice(8),
-              software: GPU(),
-            })
-          : await invoke<string>(
-              id ? "play" : "import_apk",
-              id ? { id } : { path: file, software: GPU() },
-            );
+        const opened = await invoke<string>(
+          local ? "open_local" : id ? "play" : "import_apk",
+          id ? { id } : { path: file },
+        );
         if (opened) {
           setSuccess(true);
           message(
-            opened === "Android"
-              ? "Android is ready"
-              : opened.startsWith("android:")
-                ? "Opened in Android"
-                : "Opening " +
+            opened.startsWith("local-")
+              ? "Opening in KITE Core"
+              : "Opening " +
                   (catalog.find((a) => a.id === opened)?.name || "app"),
           );
         }
@@ -254,9 +243,9 @@ export default function Storefront() {
           ),
         )
         .catch(report);
-    const focus = () => refreshAndroid().catch(report);
+    const focus = () => refreshLocal().catch(report);
     window.addEventListener("focus", focus);
-    const progress = listen<string>("android-progress", (e) =>
+    const progress = listen<string>("core-progress", (e) =>
       setFlight(e.payload),
     );
     const files = listen("open-files", incoming);
@@ -321,8 +310,8 @@ export default function Storefront() {
       >
         <I />
         {p}
-        {p === "Library" && library.length + android.length > 0 && (
-          <small>{library.length + android.length}</small>
+        {p === "Library" && library.length + imports.length > 0 && (
+          <small>{library.length + imports.length}</small>
         )}
       </button>
     );
@@ -397,7 +386,7 @@ export default function Storefront() {
         : catalog.filter((a) =>
             page === "Saved" ? saved.includes(a.id) : has(a),
           );
-  const extra = android.filter((a) =>
+  const extra = imports.filter((a) =>
     q
       ? (a.name + " " + a.package).toLowerCase().includes(q)
       : page === "Library",
@@ -425,7 +414,7 @@ export default function Storefront() {
           {nav("Settings")}
           <div className="status">
             <b />
-            KITE Core<span>0.4</span>
+            KITE Core<span>0.5</span>
           </div>
         </nav>
       </aside>
@@ -516,46 +505,34 @@ export default function Storefront() {
           ) : !q && page === "Settings" ? (
             <>
               <h1>Settings</h1>
-              <h2>Android apps & games</h2>
+              <h2>KITE Core</h2>
               <div className="row">
                 <div>
-                  {ready ? "Android 15 · KITE_35" : "Android Emulator"}
+                  Local APKs
                   <small>
-                    {ready
-                      ? "Open a standalone APK to install it. Installed apps appear in Library."
-                      : "For APKs outside the Core catalog. Requires a 64-bit JDK 17 or 21 for setup, Windows Hypervisor Platform, CPU virtualization and a multi-GB download."}
+                    Open a trusted, single-DEX APK up to 64 MiB. Core runs a
+                    subset of Android code offline. Native libraries and Play
+                    services are unavailable.
                   </small>
                 </div>
                 <button
                   className="action full"
                   disabled={!!busy}
-                  onClick={() => (ready ? run("android:") : setup())}
+                  onClick={() => run()}
                 >
-                  {ready ? "Start Android" : "Set up Android"}
+                  Choose APK
                 </button>
               </div>
               <div className="row">
                 <div>
-                  Graphics
+                  Game controls
                   <small>
-                    Try Software if you see a driver error. Close the emulator
-                    first to apply changes.
+                    Use WASD or arrows to move. For Canvas games, press F2,
+                    click a position and press a letter or number to bind a tap.
+                    F2 then Delete clears mappings.
                   </small>
                 </div>
-                <div className="toggle">
-                  {["Auto", "Software"].map((g, i) => (
-                    <button
-                      key={g}
-                      aria-pressed={!!i === software}
-                      onClick={() => {
-                        localStorage.setItem("kite.gpu", g.toLowerCase());
-                        setSoftware(!!i);
-                      }}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
+                <Keyboard />
               </div>
               <div className="row">
                 <div>
@@ -647,11 +624,11 @@ export default function Storefront() {
               </div>
               <div className="row">
                 <div>
-                  KITE Core 0.4.0
+                  KITE Core 0.5.0
                   <small>
-                    Seven builds run directly. Other APKs use the optional
-                    emulator. Store downloads come from F-Droid and are checked
-                    against the built-in SHA-256 list.
+                    The store checks F-Droid downloads against pinned hashes.
+                    Local APKs are saved separately and are not checked for
+                    publisher authenticity.
                   </small>
                 </div>
                 <Info />
@@ -692,42 +669,55 @@ export default function Storefront() {
                     {q
                       ? list.length + extra.length + " matched"
                       : page === "Library"
-                        ? "Select a Core app for details or launch an installed Android app."
+                        ? "Your imported APKs and store downloads are available offline."
                         : page === "Saved"
                           ? "Bookmarked on this PC."
                           : "Select a title for details and controls. Choose Get to download and open."}
                   </p>
                   {extra.length > 0 && (
                     <>
-                      <h2>Android</h2>
+                      <h2>My APKs</h2>
                       <div className="grid listing">
                         {extra.map((a) => (
-                          <article key={a.package}>
+                          <article key={a.id}>
                             <button
                               className="entry"
                               disabled={!!busy}
-                              onClick={() => run("android:" + a.package)}
+                              onClick={() => run(a.id)}
                             >
                               <span className="icon calc">
                                 <Smartphone />
                               </span>
                               <span className="title">
                                 <strong>{a.name}</strong>
-                                <small>{a.package}</small>
+                                <small>
+                                  {removing === a.id
+                                    ? "Click ✓ to remove the copy"
+                                    : a.package}
+                                </small>
                               </span>
                             </button>
                             <button
                               className="close"
                               title="Add to desktop"
                               aria-label={"Pin " + a.name}
-                              onClick={() => pin("android:" + a.package)}
+                              onClick={() => pin(a.id)}
                             >
                               <MonitorUp />
                             </button>
                             <button
                               disabled={!!busy}
+                              aria-label={"Remove " + a.name}
+                              title="Remove local copy"
+                              className="close"
+                              onClick={() => forget(a)}
+                            >
+                              {removing === a.id ? <Check /> : <Trash2 />}
+                            </button>
+                            <button
+                              disabled={!!busy}
                               className="action"
-                              onClick={() => run("android:" + a.package)}
+                              onClick={() => run(a.id)}
                             >
                               Open
                             </button>
@@ -788,9 +778,6 @@ export default function Storefront() {
               <strong>{flight || "KITE"}</strong>
               {flight && <LoaderCircle className="spin" />}
             </div>
-            {flight.startsWith("Starting Android") && (
-              <small>The first boot can take a few minutes.</small>
-            )}
           </div>
         </div>
       )}
@@ -820,17 +807,7 @@ export default function Storefront() {
                 <button className="save" onClick={close}>
                   Close
                 </button>
-                {retry && !ready ? (
-                  <button
-                    className="action full"
-                    onClick={() => {
-                      close();
-                      go("Settings");
-                    }}
-                  >
-                    Android settings
-                  </button>
-                ) : retry ? (
+                {retry ? (
                   <button
                     className="action full"
                     onClick={() => {

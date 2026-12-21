@@ -97,23 +97,22 @@ with sync_playwright() as pw:
       const later=()=>{const t=window.__TAURI_INTERNALS__, orig=t.invoke
       t.invoke=async(cmd,args)=>{
         calls.push([cmd,args])
-        if(cmd==='pending')return ['shortcut:android:org.example.demo']
-        if(cmd==='android_status')return [true,[{package:'org.example.demo',name:'Demo application'}]]
-        if(cmd==='open_android')return 'android:'+args.id
+        if(cmd==='pending')return ['shortcut:local-test']
+        if(cmd==='local_apps')return [{id:'local-test',package:'org.example.demo',name:'Demo application'}]
+        if(cmd==='open_local')return args.id
         if(cmd==='desktop'||cmd==='associate')return
         return orig(cmd,args)
       }}
       document.addEventListener('readystatechange',()=>{if(document.readyState==='interactive')later()})
     })()""")
     page.reload()
-    page.wait_for_function("() => calls.some(([c,a])=>c==='open_android'&&a.id==='org.example.demo')")
+    page.wait_for_function("() => calls.some(([c,a])=>c==='open_local'&&a.id==='local-test')")
     page.locator('nav button').filter(has_text='Library').click()
     page.get_by_label('Pin Demo application').click()
-    assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='android:org.example.demo')")
+    assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='local-test')")
     click('Settings')
-    click('Software')
-    click('Start Android')
-    page.wait_for_function("() => calls.some(([c,a])=>c==='open_android'&&a.software)")
+    assert page.get_by_text('Choose APK',exact=True).count()==1
+    assert page.get_by_text('Set up Android',exact=True).count()==0
     click('Add KITE')
     click('Register KITE')
     assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='')&&calls.some(([c])=>c==='associate')")
@@ -122,4 +121,4 @@ with sync_playwright() as pw:
     click('Add to desktop')
     assert page.evaluate("calls.some(([c,a])=>c==='desktop'&&a.id==='dudeofx.eval')")
     assert not errors, errors
-    print('Android library, GPU preference and shortcut commands passed with simulated IPC')
+    print('Local library and shortcut commands passed with simulated IPC')

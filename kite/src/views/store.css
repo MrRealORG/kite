@@ -619,7 +619,7 @@ dialog::backdrop {
 .detail {
   padding: 30px;
 }
-.close {
+.detail .close {
   position: absolute;
   top: 17px;
   right: 17px;
@@ -958,3 +958,8 @@ main > .empty,
 [data-motion="reduced"] .entry:hover .icon {
   transform: none;
 }
+.listing article .close{flex-shrink:0;color:var(--dim);width:31px}
+.listing article .close:hover{color:var(--blue);background:var(--pale)}
+.listing article .close[title="Remove local copy"]:hover{color:#d4384a;background:#d4384a12}
+main>.sub+h2,.listing+h2{margin-top:30px}
+@media(max-width:1120px){.listing:has(.close){grid-template-columns:1fr}}

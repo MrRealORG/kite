@@ -9,7 +9,7 @@ $key.CreateSubKey('shell\open\command').SetValue('', ('"{0}" "%1"' -f $exe))
 $root.CreateSubKey('Software\Classes\.apk\OpenWithProgids').SetValue('KITE.Apk', [byte[]]@(), [Microsoft.Win32.RegistryValueKind]::None)
 $cap = $root.CreateSubKey('Software\KITE\Capabilities')
 $cap.SetValue('ApplicationName','KITE')
-$cap.SetValue('ApplicationDescription','Open APKs in KITE Core or Android Emulator')
+$cap.SetValue('ApplicationDescription','Open APKs in KITE Core')
 $cap.CreateSubKey('FileAssociations').SetValue('.apk','KITE.Apk')
 $root.CreateSubKey('Software\RegisteredApplications').SetValue('KITE','Software\KITE\Capabilities')
 Start-Process 'ms-settings:defaultapps'

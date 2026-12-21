@@ -2,16 +2,23 @@
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-mod android;
 mod catalog;
-fn runtime(software: bool) -> ResultOf<android::Engine> {
-    Ok(android::Engine {
-        root: PathBuf::from(
-            std::env::var_os("LOCALAPPDATA").ok_or("Missing Windows local app data folder")?,
-        )
-        .join("Kite/Runtime"),
-        software,
-    })
+mod local;
+fn local_dir(app: &AppHandle) -> ResultOf<PathBuf> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("imports"))
+}
+fn quiet(path: &Path) -> Command {
+    let mut c = Command::new(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x08000000);
+    }
+    c
 }
 fn ps() -> ResultOf<PathBuf> {
     Ok(
@@ -23,7 +30,7 @@ fn ps() -> ResultOf<PathBuf> {
 async fn associate() -> ResultOf<()> {
     tauri::async_runtime::spawn_blocking(|| {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let result = android::quiet(&ps()?)
+        let result = quiet(&ps()?)
             .env("KITE_LINK_EXE", exe)
             .args([
                 "-NoProfile",
@@ -42,31 +49,19 @@ async fn associate() -> ResultOf<()> {
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn setup_android() -> ResultOf<()> {
-    use std::os::windows::process::CommandExt;
-    Command::new(ps()?)
-        .creation_flags(0x10)
-        .args(["-NoProfile", "-Command", include_str!("setup.ps1")])
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+fn local_apps(app: AppHandle) -> ResultOf<Vec<local::Local>> {
+    Ok(local::library(&local_dir(&app)?))
 }
 #[tauri::command]
-fn android_status() -> ResultOf<(bool, Vec<android::App>)> {
-    let e = runtime(false)?;
-    Ok((e.ready(), e.apps()))
-}
-#[tauri::command]
-async fn desktop(id: String) -> ResultOf<()> {
+async fn desktop(app: AppHandle, id: String) -> ResultOf<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let name = if id.is_empty() {
             "KITE".into()
-        } else if let Some(pkg) = id.strip_prefix("android:") {
-            runtime(false)?
-                .apps()
+        } else if local::valid(&id) {
+            local::library(&local_dir(&app)?)
                 .into_iter()
-                .find(|a| a.package == pkg)
-                .ok_or("Unknown app")?
+                .find(|a| a.id == id)
+                .ok_or("Missing local APK")?
                 .name
         } else {
             catalog::title(&id)?
@@ -81,7 +76,7 @@ async fn desktop(id: String) -> ResultOf<()> {
         } else {
             format!("KITE - {}", safe.trim_matches([' ', '.']))
         };
-        let out = android::quiet(&ps()?)
+        let out = quiet(&ps()?)
             .env("KITE_LINK_NAME", title)
             .env("KITE_LINK_ID", id)
             .env(
@@ -108,20 +103,12 @@ async fn desktop(id: String) -> ResultOf<()> {
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-async fn open_android(id: String, software: bool) -> ResultOf<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let engine = runtime(software)?;
-        if id.is_empty() {
-            engine.boot()?;
-            Ok("Android".into())
-        } else {
-            engine.reopen(&id)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+async fn open_local(app: AppHandle, id: String) -> ResultOf<String> {
+    let dir = local_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || spawn_player(local::reopen(&dir, &id)?, id))
+        .await
+        .map_err(|e| e.to_string())?
 }
-
 #[cfg(windows)]
 mod player;
 fn sha256_of(path: &Path) -> std::io::Result<String> {
@@ -157,6 +144,9 @@ fn launch(path: PathBuf) -> ResultOf<String> {
         .ok_or("Unsupported build.")?
         .profile
         .id;
+    spawn_player(path, id)
+}
+fn spawn_player(path: PathBuf, id: String) -> ResultOf<String> {
     Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
         .arg("--kite-core")
         .arg(path)
@@ -173,6 +163,9 @@ async fn library(app: AppHandle) -> ResultOf<Vec<String>> {
 }
 #[tauri::command]
 async fn remove_app(app: AppHandle, id: String) -> ResultOf<()> {
+    if local::valid(&id) {
+        return local::remove(&local_dir(&app)?, &id);
+    }
     catalog::remove(&cache(&app)?, &id)
 }
 #[tauri::command]
@@ -204,27 +197,17 @@ async fn play(app: AppHandle, id: String) -> ResultOf<String> {
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-async fn import_apk(app: AppHandle, path: String, software: bool) -> ResultOf<String> {
+async fn import_apk(app: AppHandle, path: String) -> ResultOf<String> {
     let dir = cache(&app)?;
+    let imports = local_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let file = Path::new(&path);
         if kite_core::Game::open(file)?.is_some() {
             return launch(catalog::import(file, &dir)?);
         }
-        runtime(software)?.import(
-            file,
-            |body| {
-                rfd::MessageDialog::new()
-                    .set_title("KITE | Confirm APK")
-                    .set_description(body)
-                    .set_buttons(rfd::MessageButtons::OkCancel)
-                    .show()
-                    == rfd::MessageDialogResult::Ok
-            },
-            |message| {
-                let _ = app.emit("android-progress", message);
-            },
-        )
+        let _ = app.emit("core-progress", "Starting KITE Core");
+        let (file, id) = local::import(&imports, file)?;
+        spawn_player(file, id)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -246,8 +229,7 @@ fn pending() -> Vec<String> {
 fn receive(app: &AppHandle, args: &[String], cwd: &Path) {
     if args.get(1).is_some_and(|s| s == "--kite-app") {
         if let Some(id) = args.get(2) {
-            if catalog::title(id).is_ok() || id.strip_prefix("android:").is_some_and(android::valid)
-            {
+            if catalog::title(id).is_ok() || local::valid(id) {
                 INBOX.lock().unwrap().push(format!("shortcut:{id}"));
             }
         }
@@ -288,17 +270,8 @@ fn main() {
             receive(app, &args, Path::new(&cwd))
         }))
         .invoke_handler(tauri::generate_handler![
-            associate,
-            setup_android,
-            android_status,
-            desktop,
-            open_android,
-            play,
-            library,
-            remove_app,
-            import_apk,
-            pick_apk,
-            pending
+            associate, local_apps, desktop, open_local, play, library, remove_app, import_apk,
+            pick_apk, pending
         ])
         .setup(|app| {
             receive(

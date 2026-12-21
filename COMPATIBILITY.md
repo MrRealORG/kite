@@ -14,8 +14,14 @@ The Rust loader served resources from these exact F-Droid APKs with the desktop 
 | tk.al54.dev.badpixels | 0.2 | Click and Space cycled all eight colors |
 | nl.hansdezwart.bgclock | 1.7 | Opened settings and changed the per-player time toggle |
 
-## Android Emulator backend in 0.4.0
+## KITE 0.5.0 • generic DEX path
 
-Android build tools 35.0.0 on Linux read the actual F-Droid 2.0.3 APK as org.fdroid.fdroid. A simulated emulator and adb tested the Rust command flow, first-install confirmation, reuse of a previously installed package, software graphics selection and refusal to use a differently named emulator. The UI tests used mocked desktop commands. The setup, shortcut and registration scripts passed PowerShell syntax parsing.
+All three tests used real APK archives with no catalog profile. The Linux Rust probe served the same renderer, content policy and event handler used by the Windows player. Chromium ran the UI checks.
 
-Pending on a physical Windows PC are SDK setup, file associations, shortcut creation and invocation, emulator boot, APK installation, real Android launch and game performance. F-Droid is an inspection sample only.
+| APK | Observation |
+| --- | --- |
+| [Red Screen](https://f-droid.org/packages/org.vi_server.red_screen/) 1.2, code 3 | The launcher activity inflated the layout and set the background to #ff0000. Brightness, wake locks and overlays were not applied. |
+| Pocket Counter, sample | Counted to three, reloaded with three retained and reset to zero. Tested a DEX listener and an XML handler. |
+| Orbit Tap, sample | Verified the drawn cursor and target after keyboard movement, Space, a direct pointer tap and an F2 mapping. Sound output was not measured. |
+
+Red Screen APK SHA-256 is 70e9b8490e5303210b93c7505e05f6b04724f20a426f5ac20c5d677b9147d085. F-Droid 2.0.3 itself was rejected. The import harness verified hash-based reopening, changed-cache rejection and removal. Desktop commands were simulated in launcher tests. The Windows binary was cross-compiled on Linux. Actual Windows launch, Explorer registration, desktop shortcuts, timing, sound and GPU behavior still need on-device testing.

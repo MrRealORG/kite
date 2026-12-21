@@ -20,4 +20,18 @@ python scripts/core_check.py core/target/fixtures --download
 
 For a new web title, confirm the APK carries its own offline web entry point. Set core to its asset directory with a trailing slash and supply controls in the catalog. Add a reproducible input test. On Windows, verify a first launch, reopen from cache, local APK import, independent close and keyboard controls without a running Android VM. Keep the hash checks, content policy and process boundary intact.
 
-The DEX decoder is private to the two pinned utility builds. Review bytecode, bounds, object layouts, host methods and resource IDs before any profile change. Never add a digest to bypass a compatibility failure. Test negative and oversized inputs and retain per-request limits. The desktop UI supplies the controls for these two profiles.
+The original profile DEX decoder is private to the two pinned utility builds. Review bytecode, bounds, object layouts, host methods and resource IDs before any profile change. Never add a digest to bypass a compatibility failure. Test negative and oversized inputs and retain per-request limits. The desktop UI supplies the controls for these two profiles.
+
+## General runtime
+
+Build test fixtures from kite/ with a JDK, zip and Android build tools 35.0.0. These are developer dependencies only. The script creates a temporary signing key for each build. Keep generated APKs out of the repository.
+
+```sh
+export TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+bash samples/build.sh
+cargo build --manifest-path core/Cargo.toml --example probe
+python scripts/runtime_check.py
+```
+
+Pass a trusted local copy of org.vi_server.red_screen_3.apk as the optional last argument to include the independent smoke test. Keep app names out of the generic engine. Test alternative package names, malformed headers, empty files, missing Android calls, saved state and bounded execution.

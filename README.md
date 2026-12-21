@@ -1,29 +1,24 @@
 # KITE
 
-KITE 0.4.0 is a Windows 10/11 x64 preview. KITE Core runs seven specific APK builds without a virtual machine. Other standalone APKs can use a dedicated Google Android Emulator. Neither path uses AndroidLite. Existing AndroidLite installations are left alone.
+A Windows 10/11 x64 preview for launching a small subset of Android applications. KITE 0.5 uses its own Rust interpreter and Windows WebView2 for the display. There is no AndroidLite, Google Emulator, SDK, JDK, system image, adb or virtualization requirement for users. This version leaves previous SDK or emulator installations alone.
 
 ![KITE Discover](kite/store-preview.png)
 
-## Try it
+## First run
 
-Extract the entire portable ZIP and start kite.exe. Windows needs WebView2 and the system curl.exe. Choose **Get** for Expression Evaluator, enter 2+3*4 and press Enter. Expect 14. Open the Library to launch it offline or remove its downloaded package. Save bookmarks from a title's details.
+1. Extract the whole ZIP to a permanent folder. Keep WebView2Loader.dll beside kite.exe. Start kite.exe.
+2. Choose **Open APK** and select **Examples/Orbit-Tap.apk**. Tap the target or aim with WASD or the arrows and press Space. For a custom tap binding, press F2, click a spot, then press a letter or number. F2 then Delete clears bindings.
+3. Open **Examples/Pocket-Counter.apk**, count a few taps and reopen the app to check its saved value. Both examples are normal development APKs built from [source](kite/samples). They are outside the store catalog and have no dedicated loader profiles.
+4. Use **Settings → Register KITE** and select KITE for .apk in Windows Default apps. Alternatively choose Open with on an APK and select kite.exe. Use **Settings → Add KITE** for the launcher shortcut. In Library, use the monitor icon for imported apps or select a store title and choose **Add to desktop**.
 
-Use Ctrl+K for search and Ctrl+O for an APK. Drag and drop works too. To put KITE on your desktop, open **Settings → Add KITE**. For a Core title, select its name and choose **Add to desktop**. For Android apps, use the monitor icon in Library. Windows shortcuts point to this copy of kite.exe, so extract it to a permanent folder first.
+## What runs
 
-## Open APKs beyond the catalog
+The local APK path reads a compiled Android manifest, selects a launcher activity, resolves a subset of compiled resources and interprets selected DEX instructions. It translates supported Android calls to an in-memory view tree and Canvas drawing commands. It handles simple widgets, click callbacks, touch, key-down events, integer and boolean preferences and a short synthesized beep. It supports a single DEX file up to 8 MiB in an APK up to 64 MiB. A matching size does not ensure compatibility.
 
-1. Enable CPU virtualization and Windows Hypervisor Platform on the PC. Restart after changing these settings. For setup, install a 64-bit JDK 17 or 21 or use Android Studio’s bundled Java runtime. KITE checks the standard Android Studio folder.
-2. Select **Settings → Set up Android**. A PowerShell window explains the download. Type YES to continue, then review Google's SDK licenses. Setup downloads several GB under %LOCALAPPDATA%/Kite/Runtime. It uses Google command-line tools, Android Emulator, platform tools, build tools 35.0.0 and the Android 15 Google APIs x86_64 image. KITE does not distribute these packages. See [Google's SDK terms](https://developer.android.com/studio) and [emulator acceleration](https://developer.android.com/studio/run/emulator-acceleration).
-3. Choose **Open APK**. Review the prompt before installing or updating an app. Only use APKs you trust. KITE runs a single virtual device named KITE_35 on emulator-5580. The first boot may take several minutes. Reopening an identical file reuses its installed package when present. Keep that window running for faster launches. The Android apps share that window and virtual device. Use Android Settings inside the emulator to uninstall. The launcher remembers package names locally and may still list uninstalled apps.
-4. For double-clicks, choose **Settings → Register KITE**, then set KITE as the default for .apk in Windows. This adds per-user application registration. Alternatively, use Windows Open with and choose kite.exe. Re-register if you move the folder.
-5. If you have rendering problems, close the emulator and choose **Settings → Graphics → Software** before restarting. Software rendering can reduce frame rates. For boot errors check %LOCALAPPDATA%/Kite/Runtime/emulator.log.
+The seven store builds retain their existing profiles. Five use embedded offline web content. Two run selected DEX methods with custom controls. Store APKs download from F-Droid using the Windows system curl and are checked against pinned SHA-256 values. Local builds are cached separately by hash. Their publisher signatures are not verified. Use only trusted files. Removing a download leaves player preferences in place.
 
-## Compatibility
+KITE does not implement the full Android framework, ART, native .so execution, ARM translation, multidex, split packages, Play services, guest networking, OpenGL ES or Vulkan. Most modern Android apps and 3D games will fail. Unsupported calls can stop an app after launch. Some window and power APIs have no effect. Performance and Windows compatibility remain unverified.
 
-- Expression Evaluator and Bad Pixel Detector run selected methods from classes.dex through a limited Rust interpreter. KITE supplies the desktop controls. Each expression has a fresh state. Variables across calculations, arbitrary Java classes and the full Android activity lifecycle are unsupported.
-- Backgammon Clock, Block'Buster, Accelerrace, Lona and Space Trader Classic use offline HTML and scripts from their APKs. KITE opens those assets in a separate WebView2 process with a per-title profile and no Tauri command bridge.
-- Core pins the version, size and SHA-256 of every store APK. Other standalone APKs are offered to Android after user confirmation. Split packages, expansion files, ARM-only games, Play Integrity checks, newer Android versions, apps requiring the Play Store and games with anti-cheat may be incompatible. Touch-only games have no universal keyboard mapping. Windows startup and frame rates have not been verified.
+See [test observations](COMPATIBILITY.md), [build and credits](kite/README.md) and [contributing](CONTRIBUTING.md). Sponsors may propose clearly labeled placements. There are no active sponsored listings.
 
-See [observations](COMPATIBILITY.md), [build and credits](kite/README.md) and [contributing](CONTRIBUTING.md). For sponsorship proposals use the issue tracker. Any paid listing must be labeled Sponsored and meet the same compatibility checks. No paid placement is active.
-
-Original KITE code is licensed under [Apache 2.0](LICENSE). Third-party assets and names retain their own terms. No affiliation with the listed apps is implied.
+Original KITE code is licensed under [Apache 2.0](LICENSE). Third-party assets and names retain their own terms. No affiliation with listed apps is implied.

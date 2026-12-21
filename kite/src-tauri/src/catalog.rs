@@ -142,7 +142,7 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
 
 pub fn import(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     use std::io::Read;
-    let game=kite_core::Game::open(source)?.ok_or("KITE Core can only open the exact APK versions listed in Discover. This file was left untouched.")?;
+    let game = kite_core::Game::open(source)?.ok_or("APK did not match its store entry.")?;
     let package = lookup(&game.profile.id)?;
     let _lock = ACTIVE
         .try_lock()

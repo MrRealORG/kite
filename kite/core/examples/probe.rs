@@ -2,9 +2,7 @@
 use std::io::{self, BufRead, Write};
 fn main() {
     let path = std::env::args().nth(1).expect("APK path");
-    let game = kite_core::Game::open(path.as_ref())
-        .unwrap()
-        .expect("Unsupported APK");
+    let game = kite_core::Game::load(path.as_ref()).expect("Unsupported APK");
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();

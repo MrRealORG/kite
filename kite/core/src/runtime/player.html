@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>KITE Core</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #17203c;
+      background: #f7f9ff;
+      font:
+        16px "Segoe UI",
+        system-ui,
+        sans-serif;
+    }
+    main {
+      height: 100dvh;
+      display: grid;
+      overflow: auto;
+    }
+    main > div {
+      min-height: 100dvh;
+    }
+    div {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-direction: column;
+      padding: 12px;
+    }
+    main > div {
+      padding: clamp(12px, 7vw, 42px);
+    }
+    button,
+    input {
+      font: inherit;
+      padding: 15px 20px;
+      border-radius: 15px;
+      max-width: 100%;
+      border: 1px solid #16265714;
+    }
+    button {
+      font-weight: 600;
+      cursor: pointer;
+      color: white;
+      background: #2356ee;
+      box-shadow: 0 3px 10px #2859e91a;
+      width: min(100%, 380px);
+    }
+    button:hover {
+      filter: brightness(1.06);
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    span {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      max-width: 100%;
+      text-align: center;
+      font-weight: 550;
+      letter-spacing: -0.03em;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+      max-width: 100vw;
+      max-height: 100dvh;
+      width: min(100vw, 63.15789dvh);
+      height: auto;
+      align-self: center;
+      justify-self: center;
+    }
+    main:has(canvas) {
+      background: #10192e;
+      overflow: hidden;
+    }
+    #notice {
+      position: fixed;
+      bottom: 13px;
+      left: 5%;
+      width: 90%;
+      padding: 14px 19px;
+      background: #1c253e;
+      color: #fff;
+      border-radius: 13px;
+      box-shadow: 0 5px 18px #11152f40;
+      font-size: 14px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+    #notice[hidden] {
+      display: none;
+    }
+    #notice small {
+      display: block;
+      color: #b4c6f5;
+    }
+  </style>
+  <main></main>
+  <aside id="notice" hidden></aside>
+  <script>
+    "use strict";
+    const root = document.querySelector("main"),
+      note = document.querySelector("#notice");
+    const hex = (s) =>
+      Array.from(new TextEncoder().encode(s), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+    let queue = Promise.resolve(),
+      count = 0,
+      scheduled = false,
+      failed = false,
+      context,
+      timer,
+      assign = false,
+      spot,
+      bindings = {},
+      prefs = "";
+    function notice(msg, time = 0) {
+      clearTimeout(timer);
+      note.textContent = msg;
+      note.hidden = false;
+      if (time) timer = setTimeout(() => (note.hidden = true), time);
+    }
+    function audio() {
+      try {
+        context ??= new AudioContext();
+        if (context.state === "suspended") context.resume().catch(() => {});
+      } catch {}
+    }
+    function beep() {
+      if (!context) return;
+      const t = context.currentTime,
+        o = context.createOscillator(),
+        g = context.createGain();
+      o.frequency.value = 740;
+      g.gain.setValueAtTime(0.06, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      o.connect(g);
+      g.connect(context.destination);
+      o.start();
+      o.stop(t + 0.09);
+    }
+    function send(path) {
+      if (count > 24 || failed) return;
+      count++;
+      queue = queue
+        .then(async () => {
+          if (failed) return;
+          const reply = await fetch("/event/" + path, { cache: "no-store" });
+          if (!reply.ok) throw Error("The app did not reply.");
+          const state = await reply.json();
+          if (state.error) throw Error(state.error);
+          if (state.beep) beep();
+          const saved = JSON.stringify(state.prefs);
+          if (prefs !== saved) {
+            prefs = saved;
+            try {
+              localStorage.setItem("appState", prefs);
+            } catch {}
+          }
+          if (!path.startsWith("edit/")) render(state);
+          if (state.frame && !scheduled) {
+            scheduled = true;
+            requestAnimationFrame(() => {
+              scheduled = false;
+              if (!count) send("frame");
+            });
+          }
+        })
+        .catch((e) => {
+          failed = true;
+          notice("KITE Core · " + e.message);
+        })
+        .finally(() => count--);
+    }
+    const tap = (x, y) => {
+      send("touch/0/" + x + "/" + y);
+      send("touch/1/" + x + "/" + y);
+    };
+    function canvasView() {
+      const c = document.createElement("canvas");
+      c.width = 480;
+      c.height = 760;
+      function pos(e) {
+        const r = c.getBoundingClientRect();
+        return [
+          Math.round(((e.clientX - r.left) * 480) / r.width),
+          Math.round(((e.clientY - r.top) * 760) / r.height),
+        ];
+      }
+      c.onpointerdown = (e) => {
+        audio();
+        const xy = pos(e);
+        if (assign) {
+          spot = xy;
+          notice("Press a letter or number to bind this point. Esc cancels.");
+          return;
+        }
+        c.setPointerCapture(e.pointerId);
+        send("touch/0/" + xy.join("/"));
+      };
+      c.onpointermove = (e) => {
+        if (!assign && e.buttons && count < 2)
+          send("touch/2/" + pos(e).join("/"));
+      };
+      c.onpointerup = (e) => {
+        if (!assign) send("touch/1/" + pos(e).join("/"));
+      };
+      return c;
+    }
+    function paint(c, ops) {
+      const ctx = c.getContext("2d");
+      for (const [name, color, [a, b, d, e], text, size] of ops) {
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        if (name === "drawColor") ctx.fillRect(0, 0, 480, 760);
+        if (name === "drawRect") ctx.fillRect(a, b, d - a, e - b);
+        if (name === "drawLine") {
+          ctx.beginPath();
+          ctx.moveTo(a, b);
+          ctx.lineTo(d, e);
+          ctx.stroke();
+        }
+        if (name === "drawCircle") {
+          ctx.beginPath();
+          ctx.arc(a, b, Math.max(0, d), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (name === "drawText") {
+          ctx.font =
+            Math.max(8, Math.min(144, size || 16)) + 'px "Segoe UI",system-ui';
+          ctx.fillText(text, b, d);
+        }
+      }
+    }
+    function render(state) {
+      const table = new Map(state.views.map((v) => [v.key, v])),
+        seen = new Set();
+      const prev = root.querySelector("canvas");
+      if (prev && table.get(state.root)?.kind === "Canvas") {
+        paint(prev, state.draw);
+        return;
+      }
+      function make(key, depth = 0) {
+        if (seen.has(key) || depth > 64)
+          throw Error("Invalid layout hierarchy");
+        seen.add(key);
+        const v = table.get(key);
+        if (!v || v.hidden) return document.createComment("hidden");
+        if (v.kind === "Canvas") {
+          const c = canvasView();
+          paint(c, state.draw);
+          return c;
+        }
+        const button = v.kind === "Button" || v.listener || v.handler;
+        const node = document.createElement(
+          button
+            ? "button"
+            : v.kind === "EditText"
+              ? "input"
+              : v.kind === "TextView"
+                ? "span"
+                : "div",
+        );
+        node.dataset.key = String(v.key);
+        if (button) {
+          node.onclick = () => {
+            audio();
+            send("click/" + key);
+          };
+          node.disabled = v.disabled;
+        }
+        if (node.tagName === "INPUT") {
+          node.value = v.label;
+          node.maxLength = 256;
+          node.oninput = () => send("edit/" + key + "/" + hex(node.value));
+        } else node.textContent = v.label;
+        if (/^#[0-9a-f]{6}$/i.test(v.bg)) node.style.backgroundColor = v.bg;
+        if (/^#[0-9a-f]{6}$/i.test(v.fg)) node.style.color = v.fg;
+        if (v.size > 0) node.style.fontSize = Math.min(v.size, 144) + "px";
+        if (v.row) node.style.flexDirection = "row";
+        for (const child of v.children) node.append(make(child, depth + 1));
+        return node;
+      }
+      const active = document.activeElement?.dataset?.key;
+      root.replaceChildren(make(state.root));
+      if (active) root.querySelector('[data-key="' + active + '"]')?.focus();
+    }
+    const keys = {
+      ArrowLeft: 21,
+      ArrowRight: 22,
+      ArrowUp: 19,
+      ArrowDown: 20,
+      a: 21,
+      d: 22,
+      w: 19,
+      s: 20,
+      " ": 62,
+      Enter: 66,
+    };
+    window.onkeydown = (e) => {
+      if (e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey)
+        return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === "F2" && root.querySelector("canvas")) {
+        e.preventDefault();
+        assign = true;
+        spot = null;
+        notice(
+          "Click a position to bind a key. Delete clears all mappings. Esc cancels.",
+        );
+        return;
+      }
+      if (assign) {
+        e.preventDefault();
+        if (k === "Escape") {
+          assign = false;
+          note.hidden = true;
+          return;
+        }
+        if (k === "Delete") {
+          bindings = {};
+          notice("Mappings cleared.", 1400);
+        } else if (spot && /^[a-z0-9]$/.test(k)) {
+          bindings[k] = spot;
+          notice(k.toUpperCase() + " mapped to tap. F2 to edit.", 1600);
+        } else return;
+        assign = false;
+        try {
+          localStorage.setItem("keys", JSON.stringify(bindings));
+        } catch {}
+        return;
+      }
+      if (bindings[k]) {
+        e.preventDefault();
+        audio();
+        tap(...bindings[k]);
+        return;
+      }
+      if (e.target.tagName === "BUTTON" && (k === " " || k === "Enter")) return;
+      if (Object.hasOwn(keys, k)) {
+        e.preventDefault();
+        audio();
+        send("key/" + keys[k]);
+      }
+    };
+    document.onvisibilitychange = () =>
+      send(document.hidden ? "pause" : "resume");
+    try {
+      bindings = JSON.parse(localStorage.getItem("keys") || "{}");
+      prefs = localStorage.getItem("appState") || "";
+    } catch {}
+    send(prefs && prefs.length < 7000 ? "restore/" + hex(prefs) : "state");
+  </script>
+</html>
