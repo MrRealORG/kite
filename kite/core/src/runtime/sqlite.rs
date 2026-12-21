@@ -481,8 +481,15 @@ fn select(db: &Db, p: &mut P, args: &[Sv]) -> Result<ResultSet, String> {
     }
     let (cols, rows) = if p.eat("FROM") {
         let t = p.word()?;
-        let tab = db.tables.get(&t.to_lowercase()).ok_or_else(|| format!("no such table: {t}"))?;
-        (tab.cols.clone(), tab.rows.clone())
+        if t.eq_ignore_ascii_case("sqlite_master") || t.eq_ignore_ascii_case("sqlite_schema") {
+            // Schema view: one row per table; the original CREATE text is not kept.
+            let cols = ["type", "name", "tbl_name", "rootpage", "sql"].map(String::from).to_vec();
+            let rows = db.tables.keys().enumerate().map(|(i, n)| vec![Sv::S("table".into()), Sv::S(n.clone()), Sv::S(n.clone()), Sv::I(i as i64 + 2), Sv::Null]).collect();
+            (cols, rows)
+        } else {
+            let tab = db.tables.get(&t.to_lowercase()).ok_or_else(|| format!("no such table: {t}"))?;
+            (tab.cols.clone(), tab.rows.clone())
+        }
     } else {
         (vec![], vec![vec![]])
     };
@@ -844,8 +851,14 @@ fn to_sv(vm: &mut Vm, x: Ref) -> VR<Sv> {
 }
 fn run(vm: &mut Vm, db: Ref, sql: &str, args: Vec<Sv>) -> VR<(Option<ResultSet>, usize, i64)> {
     let name = db_name(vm, db);
+    if std::env::var_os("KITE_SQL_TRACE").is_some() {
+        eprintln!("sql[{name}]: {sql}");
+    }
     let d = st(vm).dbs.entry(name).or_default();
     let r = exec(d, sql, &args);
+    if std::env::var_os("KITE_SQL_TRACE").is_some() {
+        eprintln!("  -> {:?}", r.as_ref().map(|x| x.0.as_ref().map(|rs| rs.rows.len())));
+    }
     st(vm).prefs_dirty = true;
     r.map_err(|e| vm.throw("Landroid/database/sqlite/SQLiteException;", &e))
 }
