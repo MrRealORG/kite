@@ -311,7 +311,17 @@ pub fn drawable(vm: &mut Vm, id: u32) -> VR<Ref> {
     } else {
         (-1, -1)
     };
-    let cls = if color.is_some() && img.is_none() { "Landroid/graphics/drawable/ColorDrawable;" } else { "Landroid/graphics/drawable/BitmapDrawable;" };
+    let root = if val.starts_with("res/") && val.ends_with(".xml") {
+        zip_entry(vm, &val, 4 << 20).and_then(|b| super::resources::xml(&b).ok()).and_then(|t| t.into_iter().next().map(|t| t.1))
+    } else {
+        None
+    };
+    let cls = match root.as_deref() {
+        Some("vector") => "Landroid/graphics/drawable/VectorDrawable;",
+        Some("animated-vector") => "Landroid/graphics/drawable/AnimatedVectorDrawable;",
+        _ if color.is_some() && img.is_none() => "Landroid/graphics/drawable/ColorDrawable;",
+        _ => "Landroid/graphics/drawable/BitmapDrawable;",
+    };
     vm.new_host(cls, Box::new(DrawD { src: img, color, bounds: [0.; 4], w, h, bmp: 0, alpha: 255, radius }))
 }
 pub fn drawable_src(vm: &mut Vm, d: Ref) -> Option<String> {

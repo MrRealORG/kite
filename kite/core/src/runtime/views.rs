@@ -1621,9 +1621,16 @@ pub fn register(vm: &mut Vm) {
         ("getSelectionEnd", h!(vm, a, jlen(&v(vm, a[0])?.text) as u64)),
         ("setTextIsSelectable", h!(vm, a, 0)),
         ("setMovementMethod", h!(vm, a, 0)),
-        ("setCompoundDrawables", h!(vm, a, 0)),
+        ("setCompoundDrawables", h!(vm, a, { set_compound(vm, a)?; 0 })),
+        ("setCompoundDrawablesRelative", h!(vm, a, { set_compound(vm, a)?; 0 })),
+        ("setCompoundDrawablesWithIntrinsicBounds(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)", h!(vm, a, { set_compound(vm, a)?; 0 })),
+        ("setCompoundDrawablesRelativeWithIntrinsicBounds(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)", h!(vm, a, { set_compound(vm, a)?; 0 })),
         ("setCompoundDrawablesWithIntrinsicBounds", h!(vm, a, 0)),
         ("setCompoundDrawablesRelativeWithIntrinsicBounds", h!(vm, a, 0)),
+        ("getCompoundDrawables", h!(vm, a, compound(vm, a[0])? as u64)),
+        ("getCompoundDrawablesRelative", h!(vm, a, compound(vm, a[0])? as u64)),
+        ("getCompoundDrawablePadding", h!(vm, a, 0)),
+        ("setCompoundDrawablePadding", h!(vm, a, 0)),
         ("setCompoundDrawablePadding", h!(vm, a, 0)),
         ("setTextAppearance", h!(vm, a, 0)),
         ("setIncludeFontPadding", h!(vm, a, 0)),
@@ -1937,4 +1944,16 @@ pub fn typed_array(vm: &mut Vm, attrs: Ref, styleable: Ref) -> VR<Ref> {
         vals.push(v);
     }
     vm.new_host("Landroid/content/res/TypedArray;", Box::new(Typed { vals }))
+}
+
+fn set_compound(vm: &mut Vm, a: &[u32]) -> VR<()> {
+    for (i, k) in ["cd0", "cd1", "cd2", "cd3"].iter().enumerate() {
+        vm.xset(a[0], k, *a.get(i + 1).unwrap_or(&0) as u64);
+    }
+    Ok(())
+}
+/// The four compound drawables (start, top, end, bottom), null where unset.
+fn compound(vm: &mut Vm, view: u32) -> VR<Ref> {
+    let v: Vec<Ref> = ["cd0", "cd1", "cd2", "cd3"].iter().map(|k| vm.xget(view, k) as Ref).collect();
+    vm.ref_array("[Landroid/graphics/drawable/Drawable;", v)
 }
