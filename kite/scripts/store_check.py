@@ -26,43 +26,68 @@ with sync_playwright() as pw:
         if directory := os.getenv('KITE_SCREENSHOTS'):
             page.wait_for_timeout(1100)
             page.screenshot(path=Path(directory)/('KITE-'+name+'.png'))
-    page.locator('.kt-get:enabled').first.wait_for()
-    capture('Store')
-    click('Play with Core')
-    assert page.locator('.kt-info').count() == 4
-    click("Block'Buster")
-    page.get_by_text('Enter to start', exact=False).wait_for()
-    page.keyboard.press('Escape')
-    click('Games')
-    assert page.locator('.kt-info').count() == 11
-    page.keyboard.press('Control+k')
-    page.keyboard.type('Fennec')
-    assert page.locator('.kt-info').count() == 1
-    click('Fennec')
+    page.locator('article').first.wait_for()
+    capture('Discover')
+    click('Expression Evaluator')
     click('Save')
-    click('Test with Lunaria')
-    page.get_by_text('Choose lunaria.exe').wait_for()
     page.keyboard.press('Escape')
-    page.reload()
     click('Saved')
-    assert page.locator('.kt-info').count()==1
-    click('Library')
-    page.get_by_text('Your apps',exact=True).first.wait_for()
-    capture('Library')
+    assert page.locator('article').count() == 1
     click('Settings')
-    click('Check graphics')
-    page.get_by_text('Graphics detection needs the Windows build.').wait_for()
-    click('KITE Store')
-    page.set_viewport_size({'width':820,'height':540})
-    assert page.locator('.kt-scroll').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
-    click('Test lab')
-    page.keyboard.press('Escape')
-    page.goto('http://kite.test/?noengine=1')
-    click('Instant')
-    assert page.locator('button[data-core=yes]:enabled').count() == 4
-    page.goto('http://kite.test/?demo=gpu')
+    click('Dark')
+    click('off')
     click('Library')
-    page.get_by_text('AndroidLite graphics failed').wait_for()
+    assert page.locator('.empty').count() == 1
+    click('Discover')
+    page.get_by_label("Next feature").click()
+    capture('Dark')
+    click('Browse games')
+    assert page.locator('article').count()==4
+    page.keyboard.press('Control+k')
+    page.keyboard.type('clock')
+    assert page.locator('article').count()==1
+    page.keyboard.press('Escape')
+    page.set_viewport_size({'width':820,'height':540})
+    click('Discover')
+    assert page.evaluate("document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth")
+    page.locator('.action').first.click()
+    assert "Windows version" in page.locator('dialog').inner_text()
     assert not errors,errors
-    browser.close()
-    print('KITE store checks passed')
+    print("Store interactions passed")
+    # Simulate the Windows IPC boundary, including the file association queue.
+    page.add_init_script("""(()=>{
+      const callbacks=[], events={}, installed=new Set()
+      window.fire=(event,payload)=>callbacks[events[event]]({event,payload})
+      window.__TAURI_INTERNALS__={
+        metadata:{currentWindow:{label:'panel'},currentWebview:{label:'panel'}},
+        transformCallback:f=>callbacks.push(f)-1,
+        invoke:async(cmd,args)=>{
+          if(cmd==='plugin:event|listen'){events[args.event]=args.handler;return args.handler}
+          if(cmd==='pending')return ['clock.apk']
+          if(cmd==='library')return [...installed]
+          if(cmd==='pick_apk')return 'unknown.apk'
+          if(cmd==='remove_app')return installed.delete(args.id)
+          if(cmd==='import_apk'||cmd==='play'){
+            if(args.path==='unknown.apk')throw Error('Unsupported APK')
+            const id=args.id||(args.path==='clock.apk'?'nl.hansdezwart.bgclock':'tk.al54.dev.badpixels')
+            installed.add(id);return id
+          }
+        }}
+    })()""")
+    page.reload()
+    page.locator('nav button small').wait_for()
+    page.locator('nav button').filter(has_text='Library').click()
+    assert page.locator('article').count()==1
+    page.evaluate("fire('tauri://drag-drop',{paths:['pixel.apk'],position:{x:1,y:2}})")
+    page.locator('article').nth(1).wait_for()
+    click('Bad Pixel Detector')
+    click('Remove download')
+    click('Confirm removal of local APK')
+    page.locator('article').nth(1).wait_for(state='detached')
+    click('Discover')
+    page.locator('article').first.locator('.action').click()
+    page.locator('article').first.get_by_text('Open',exact=True).wait_for()
+    click('Open APK')
+    page.get_by_text('Unsupported APK',exact=False).wait_for()
+    assert not errors,errors
+    print("Simulated desktop events passed")

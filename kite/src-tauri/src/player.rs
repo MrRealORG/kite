@@ -27,15 +27,16 @@ pub fn run(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_initialization_script(game.controls())
         .with_custom_protocol("kitegame".into(), move |_, request| {
-            let resource = game.asset(request.uri().path());
-            let (mime, body) = resource.unwrap_or(("text/plain", b"Not found"));
+            let resource = game.response(request.uri().path());
+            let found = resource.is_some();
+            let (mime, body) = resource.unwrap_or(("text/plain", b"Not found".to_vec()));
             Response::builder()
-                .status(if resource.is_some() { 200 } else { 404 })
+                .status(if found { 200 } else { 404 })
                 .header("Content-Type", mime)
                 .header("Content-Security-Policy", kite_core::POLICY)
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Cache-Control", "no-store")
-                .body(body.to_vec().into())
+                .body(body.into())
                 .unwrap()
         })
         .with_navigation_handler(|url| {

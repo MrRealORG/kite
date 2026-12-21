@@ -1,4 +1,4 @@
-// Kite's own look settings, kept on this PC (localStorage). The engine's settings live in dsa.
+// Desktop appearance, persisted on this PC.
 import { useSyncExternalStore } from 'react';
 
 export type Motion = 'full' | 'reduced' | 'off';

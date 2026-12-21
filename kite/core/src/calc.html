@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Expression Evaluator</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f8fc;
+      color: #11182b;
+      font:
+        15px "Segoe UI",
+        system-ui;
+      margin: 0;
+      display: grid;
+      grid-template-rows: auto 1fr auto auto;
+      height: 100dvh;
+      padding: clamp(10px, 4vw, 26px);
+      gap: 2vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      border: none;
+      background: none;
+      cursor: pointer;
+    }
+    header button {
+      color: #295be8;
+      font-size: 14px;
+    }
+    section {
+      overflow: auto;
+      text-align: right;
+      color: #66718a;
+    }
+    section button {
+      display: block;
+      margin-left: auto;
+      padding: 6px 3px;
+    }
+    input {
+      width: 100%;
+      text-align: right;
+      font-size: clamp(20px, 5vw, 32px);
+      cursor: text;
+      padding: 4px;
+      outline-color: #326aff;
+    }
+    output {
+      display: block;
+      text-align: right;
+      overflow: auto;
+      white-space: nowrap;
+      font-size: clamp(30px, 9vw, 60px);
+      font-weight: 600;
+      letter-spacing: -0.05em;
+    }
+    output.small {
+      font-size: 19px;
+      letter-spacing: 0;
+      padding: 8px 0;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1.3vh;
+      height: 55vh;
+    }
+    main button {
+      border-radius: 15px;
+      background: white;
+      font-weight: 500;
+      font-size: clamp(16px, 3.4vh, 25px);
+      box-shadow: 0 1px 3px #12284510;
+    }
+    main button.fn {
+      background: #e4ecff;
+      color: #214bc4;
+    }
+    main button:last-child {
+      background: #265bff;
+      color: white;
+    }
+    button:hover {
+      filter: brightness(0.95);
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    @media (prefers-color-scheme: dark) {
+      body {
+        background: #111522;
+        color: white;
+      }
+      main button {
+        background: #242d40;
+      }
+      main button.fn {
+        background: #1c3158;
+        color: #aac9ff;
+      }
+      section,
+      header button {
+        color: #a7bbee;
+      }
+    }
+  </style>
+  <header>Expression Evaluator<button id="clear">Clear history</button></header>
+  <section aria-label="Session history"></section>
+  <div>
+    <input
+      autofocus
+      maxlength="96"
+      aria-label="Expression"
+      placeholder="Type an expression"
+      spellcheck="false"
+    /><output aria-live="polite">0</output>
+  </div>
+  <main></main>
+  <script>
+    const input = document.querySelector("input"),
+      out = document.querySelector("output"),
+      past = document.querySelector("section");
+    let seq = 0;
+    async function press(k) {
+      const turn = ++seq;
+      if (k === "=") {
+        const q = input.value.trim();
+        if (!q) return;
+        try {
+          const code = Array.from(new TextEncoder().encode(q), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join("");
+          const res = await fetch("/run/" + code);
+          if (!res.ok) throw Error();
+          const text = await res.text();
+          if (turn !== seq) return;
+          out.textContent = text.startsWith("ERROR")
+            ? "Check expression"
+            : text;
+          out.classList.toggle("small", out.textContent.length > 12);
+          if (!isNaN(Number(text))) {
+            const item = document.createElement("button");
+            item.textContent = q + " = " + text;
+            item.onclick = () => {
+              input.value = q;
+              input.focus();
+              input.select();
+            };
+            past.append(item);
+            past.scrollTop = past.scrollHeight;
+            input.select();
+          }
+        } catch {
+          out.textContent = "Check input";
+        }
+      } else if (k === "AC") {
+        input.value = "";
+        out.textContent = "0";
+        out.className = "";
+      } else {
+        const start = input.selectionStart,
+          end = input.selectionEnd;
+        const text =
+          { "×": "*", "÷": "/", "−": "-", "⌫": "", "√": "sqrt(", xʸ: "^" }[k] ??
+          k;
+        if (input.value.length + text.length - (end - start) <= 96)
+          input.setRangeText(
+            text,
+            k === "⌫" && start === end ? Math.max(0, start - 1) : start,
+            end,
+            "end",
+          );
+      }
+      input.focus();
+    }
+    for (const k of [
+      "AC",
+      "(",
+      ")",
+      "⌫",
+      "√",
+      "xʸ",
+      "sin(",
+      "cos(",
+      "7",
+      "8",
+      "9",
+      "÷",
+      "4",
+      "5",
+      "6",
+      "×",
+      "1",
+      "2",
+      "3",
+      "−",
+      "0",
+      ".",
+      "+",
+      "=",
+    ]) {
+      const btn = document.createElement("button");
+      btn.textContent = k.replace(/\($/u, k.length === 1 ? "(" : "");
+      if (!/[0-9.]/.test(k)) btn.className = "fn";
+      btn.onclick = () => press(k);
+      document.querySelector("main").append(btn);
+    }
+    input.oninput = () => ++seq;
+    input.onkeydown = (e) => {
+      if (["Enter", "=", "Escape"].includes(e.key)) {
+        e.preventDefault();
+        press(e.key === "Escape" ? "AC" : "=");
+      }
+    };
+    document.querySelector("#clear").onclick = () => {
+      past.replaceChildren();
+      input.focus();
+    };
+  </script>
+</html>

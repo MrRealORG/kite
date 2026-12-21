@@ -1,412 +1,648 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 import {
-  FlaskConical,
-  Zap,
   ArrowRight,
-  ArrowUpRight,
   Bookmark,
+  Check,
+  ChevronLeft,
   ChevronRight,
   Compass,
+  Download,
   Gamepad2,
   LayoutGrid,
   Library,
   LoaderCircle,
   Minus,
-  PackagePlus,
+  PackageOpen,
+  Plus,
   Search,
-  Settings,
-  ShoppingBag,
+  Settings2,
   Square,
   X,
-} from 'lucide-react';
-import { engine, inApp, openUrl, windowControl, type App, type Status } from '../lib/dsa';
-import catalog from '../catalog.json';
-import '@fontsource-variable/inter';
-import './store.css';
+  Trash2,
+  Keyboard,
+  CloudOff,
+  HardDrive,
+  Info,
+  ScanLine,
+  Calculator,
+  Monitor,
+  Sun,
+  Moon,
+  ChevronDown,
+} from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
+import KiteScene from "../components/KiteScene";
+import { setPref, usePrefs, type Motion } from "../lib/prefs";
+import catalog from "../catalog.json";
+import "./store.css";
 
-const pages = { Discover: Compass, Instant: Zap, Apps: LayoutGrid, Games: Gamepad2, Saved: Bookmark };
-type Page = keyof typeof pages;
-type Entry = (typeof catalog)[number];
-type Props = {
-  apps: App[];
-  status?: Status;
-  hasEngine?: boolean;
-  onLibrary: () => void;
-  onSources: () => void;
-  onSettings: () => void;
-  onImport: () => Promise<void>;
-  say: (message: string, error?: boolean) => void;
+const pages = {
+  Discover: Compass,
+  Apps: LayoutGrid,
+  Games: Gamepad2,
+  Library: Library,
+  Saved: Bookmark,
+  Settings: Settings2,
 };
-
-function savedIds(): string[] {
+type Page = keyof typeof pages;
+type Item = (typeof catalog)[number];
+const apps = catalog.filter((a) => !a.game);
+const games = catalog.filter((a) => a.game);
+const native = "__TAURI_INTERNALS__" in window;
+const win = native ? getCurrentWindow() : null;
+const size = (n: number) =>
+  n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.ceil(n / 1000) + " KB";
+const themes = { Light: Sun, Dark: Moon, System: Monitor };
+const initialTheme = localStorage.getItem("kite.theme") || "Light";
+const readSaved = (): string[] => {
   try {
-    const ids = JSON.parse(localStorage.getItem('kite.saved') || '[]');
-    return catalog.filter((i) => Array.isArray(ids) && ids.includes(i.id)).map((i) => i.id);
+    const ids = JSON.parse(localStorage.getItem("kite.saved") || "[]");
+    return Array.isArray(ids) ? ids.filter((i) => typeof i === "string") : [];
   } catch {
     return [];
   }
+};
+function Icon({ app }: { app: Item }) {
+  if (app.id === "dudeofx.eval")
+    return (
+      <span className="icon calc">
+        <Calculator />
+      </span>
+    );
+  if (app.id === "tk.al54.dev.badpixels")
+    return (
+      <span className="icon pixel">
+        <ScanLine />
+      </span>
+    );
+  return <img alt="" className="icon" src={"/icons/" + app.id + ".png"} />;
 }
 
-export default function Storefront({
-  apps,
-  status,
-  hasEngine,
-  onLibrary,
-  onSources,
-  onSettings,
-  onImport,
-  say,
-}: Props) {
-  const [page, setPage] = useState<Page>('Discover');
-  const [query, setQuery] = useState('');
-  const [saved, setSaved] = useState(savedIds);
-  const [selected, select] = useState<Entry>();
-  const [busy, setBusy] = useState('');
-  const search = useRef<HTMLInputElement>(null);
-  const lab = useRef<HTMLDialogElement>(null);
-  const [test, setTest] = useState<Entry>();
-  const modal = useRef<HTMLDialogElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
-  const running = ['Active', 'Dozing', 'Frozen'].includes(status?.state || '');
-  const installed = (item: Entry) => apps.some((a) => a.package === item.id);
-  const go = (next: Page) => {
-    setPage(next);
-    setQuery('');
+export default function Storefront() {
+  const [page, setPage] = useState<Page>("Discover"),
+    [query, setQuery] = useState(""),
+    [saved, setSaved] = useState(readSaved);
+  const [selected, select] = useState<Item>(),
+    [library, setLibrary] = useState<string[]>([]),
+    [busy, setBusy] = useState(""),
+    [error, setError] = useState(""),
+    [toast, message] = useState("");
+  const [theme, setTheme] = useState(initialTheme),
+    [slide, setSlide] = useState(0),
+    [drag, setDrag] = useState(false),
+    [sort, sortBy] = useState("Featured");
+  const [confirm, ask] = useState(false);
+  const { motion } = usePrefs();
+  const search = useRef<HTMLInputElement>(null),
+    content = useRef<HTMLElement>(null),
+    dialog = useRef<HTMLDialogElement>(null);
+  const serial = useRef(Promise.resolve());
+  const q = query.trim().toLowerCase();
+  const has = (a: Item) => library.includes(a.id);
+  const bookmark = (a: Item) => {
+    const next = saved.includes(a.id)
+      ? saved.filter((id) => id !== a.id)
+      : [...saved, a.id];
+    setSaved(next);
+    localStorage.setItem("kite.saved", JSON.stringify(next));
   };
-  useEffect(() => {
-    pane.current?.scrollTo(0, 0);
-  }, [page, query]);
-  useEffect(() => {
-    if (selected) modal.current?.showModal();
-  }, [selected]);
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (modal.current?.open || lab.current?.open) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        search.current?.select();
-      } else if (e.key === 'Escape') setQuery('');
-    }
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, []);
-
-  function bookmark(id: string) {
-    const ids = saved.includes(id) ? saved.filter((k) => k !== id) : [...saved, id];
-    setSaved(ids);
-    try {
-      localStorage.setItem('kite.saved', JSON.stringify(ids));
-    } catch {
-      say('Could not save to this device.', true);
-    }
+  function go(p: Page) {
+    setPage(p);
+    setQuery("");
+    select(undefined);
+    sortBy("Featured");
+    content.current?.scrollTo(0, 0);
   }
-
-  async function install(item: Entry) {
-    if (busy) return;
-    modal.current?.close();
-    if (!inApp) return say('Preview only. Use the Windows app to install or launch.');
-    if (!item.core && !hasEngine) {
-      onLibrary();
-      say('Set up Android in Library first.');
+  const refresh = async () => {
+    if (native) setLibrary(await invoke<string[]>("library"));
+  };
+  const report = (e: unknown) => setError(String(e));
+  function run(id?: string, file?: string) {
+    if (!native) {
+      setError("Open the Windows version of KITE to download and launch APKs.");
       return;
     }
-    setBusy(item.id);
-    try {
-      if (!item.core && installed(item)) await engine.launch(item.id);
-      else {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('store_install', { id: item.id });
+    serial.current = serial.current.then(async () => {
+      setBusy(id || "file");
+      message("");
+      try {
+        if (!id && !file)
+          file = (await invoke<string | null>("pick_apk")) || undefined;
+        if (!id && !file) return;
+        const opened = await invoke<string>(
+          id ? "play" : "import_apk",
+          id ? { id } : { path: file },
+        );
+        message(
+          "Opening " + (catalog.find((a) => a.id === opened)?.name || "app"),
+        );
+        select(undefined);
+      } catch (e) {
+        report(e);
+      } finally {
+        setBusy("");
+        await refresh().catch(report);
       }
-    } catch (e) {
-      say(String(e), true);
-    } finally {
-      setBusy('');
-    }
+    });
   }
-
-  function experiments(item?: Entry) {
-    modal.current?.close();
-    setTest(item);
-    lab.current?.showModal();
-  }
-
-  async function runTest() {
-    if (busy) return;
-    lab.current?.close();
-    if (!inApp) return say('Open the Windows build to test APKs.');
-    setBusy(test?.id || 'local');
+  async function remove(a: Item) {
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const started = await invoke<boolean>('test_lunaria', { id: test?.id ?? null });
-      if (started) say('Lunaria started. Check its window for the result.');
+      await invoke("remove_app", { id: a.id });
+      await refresh();
+      select(undefined);
+      message(a.name + " removed from Library");
     } catch (e) {
-      say(String(e), true);
-    } finally {
-      setBusy('');
+      report(e);
     }
   }
-  const action = (item: Entry) => (
-    <button
-      className="kt-get"
-      data-core={item.core ? 'yes' : undefined}
-      disabled={!!busy || (!item.core && hasEngine === undefined)}
-      onClick={() => install(item)}
-    >
-      {busy === item.id ? (
-        <LoaderCircle aria-label="Working" className="animate-spin" />
-      ) : item.core ? (
-        'Play'
-      ) : installed(item) ? (
-        'Open'
-      ) : (
-        'Get'
-      )}
-    </button>
-  );
-  const icon = (item: Entry) => <img alt="" src={'/icons/' + item.id + '.png'} />;
-  const section = (items: Entry[], title: string, target?: Page) => (
-    <section className={target === 'Instant' || (!query && page === 'Instant') ? 'kt-quick' : undefined}>
-      <div className="kt-heading">
-        <h2>{title}</h2>
-        {target && (
-          <button onClick={() => go(target)}>
-            See all <ChevronRight />
-          </button>
-        )}
-      </div>
-      <div className="kt-grid">
-        {items.map((item) => (
-          <article key={item.id}>
-            <button className="kt-info" onClick={() => select(item)}>
-              {icon(item)}
-              <span>
-                <strong title={item.name}>{item.name}</strong>
-                <small>
-                  {item.genre}
-                  {item.core && ' · Core'}
-                </small>
-              </span>
-            </button>
-            {action(item)}
-          </article>
-        ))}
-      </div>
-      {!items.length && (
-        <p className="kt-empty">
-          {query ? 'No matches in the KITE catalog.' : 'Open an app’s details and select Save to keep it here.'}
-        </p>
-      )}
-    </section>
-  );
-  const term = query.trim().toLowerCase();
-  const matches = catalog.filter((i) =>
-    term
-      ? [i.name, i.genre, i.id].some((t) => t.toLowerCase().includes(term))
-      : page === 'Instant'
-        ? !!i.core
-        : page === 'Saved'
-          ? saved.includes(i.id)
-          : i.game === (page === 'Games'),
-  );
-  const nav = (p: Page) => {
-    const Icon = pages[p];
+  useEffect(() => {
+    if (!native) return;
+    const incoming = () =>
+      invoke<string[]>("pending")
+        .then((paths) => paths.forEach((p) => run(undefined, p)))
+        .catch(report);
+    const files = listen("open-files", incoming);
+    files.then(incoming).catch(report);
+    const drop = getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+      setDrag(p.type === "enter" || p.type === "over");
+      if (p.type === "drop") p.paths.forEach((path) => run(undefined, path));
+    });
+    refresh().catch(report);
+    return () => {
+      files.then((f) => f());
+      drop.then((f) => f());
+    };
+  }, []);
+  useEffect(() => {
+    function hotkey(e: KeyboardEvent) {
+      if (dialog.current?.open) return;
+      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        if (!busy) run();
+      }
+      if (e.key === "Escape") {
+        setQuery("");
+        search.current?.blur();
+      }
+    }
+    window.addEventListener("keydown", hotkey);
+    return () => window.removeEventListener("keydown", hotkey);
+  }, [busy]);
+  useEffect(() => {
+    if (toast) {
+      const h = setTimeout(() => message(""), 3200);
+      return () => clearTimeout(h);
+    }
+  }, [toast]);
+  useEffect(() => {
+    ask(false);
+    if (selected || error) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [selected, error]);
+  function close() {
+    setError("");
+    select(undefined);
+  }
+  function nav(p: Page) {
+    const I = pages[p],
+      active = page === p && !q;
     return (
-      <button aria-current={!term && page === p ? 'page' : undefined} onClick={() => go(p)}>
-        <Icon />
+      <button
+        key={p}
+        className={active ? "active" : ""}
+        aria-current={active ? "page" : undefined}
+        onClick={() => go(p)}
+      >
+        <I />
         {p}
+        {p === "Library" && library.length > 0 && (
+          <small>{library.length}</small>
+        )}
       </button>
     );
-  };
+  }
+  function action(a: Item, full = false) {
+    const doing = busy === a.id,
+      installed = has(a);
+    return (
+      <button
+        className={"action " + (full ? "full" : "")}
+        disabled={!!busy}
+        onClick={() => run(a.id)}
+        title={installed ? "Open offline" : "Download from F-Droid and open"}
+      >
+        {doing ? (
+          <LoaderCircle className="spin" />
+        ) : full && !installed ? (
+          <Download />
+        ) : null}
+        {doing
+          ? installed
+            ? "Starting"
+            : "Getting"
+          : installed
+            ? "Open"
+            : full
+              ? "Get & open"
+              : "Get"}
+      </button>
+    );
+  }
+  function item(a: Item) {
+    return (
+      <article key={a.id}>
+        <button className="entry" onClick={() => select(a)}>
+          <Icon app={a} />
+          <span className="title">
+            <strong>{a.name}</strong>
+            <small>
+              {a.genre} <i>·</i> {has(a) ? "Offline" : size(a.size)}
+            </small>
+          </span>
+        </button>
+        {action(a)}
+      </article>
+    );
+  }
+  function section(title: "Apps" | "Games", items: Item[]) {
+    return (
+      <section>
+        <div className="sectionTitle">
+          <h2>{title}</h2>
+          <button className="link" onClick={() => go(title)}>
+            See all <ChevronRight />
+          </button>
+        </div>
+        <div className={"grid " + title}>{items.map(item)}</div>
+      </section>
+    );
+  }
+  const list = q
+    ? catalog.filter((a) =>
+        [a.name, a.genre, a.id, a.game ? "games" : "apps"]
+          .join(" ")
+          .toLowerCase()
+          .includes(q),
+      )
+    : page === "Apps"
+      ? apps
+      : page === "Games"
+        ? games
+        : catalog.filter((a) =>
+            page === "Saved" ? saved.includes(a.id) : has(a),
+          );
+  const sorted = [...list];
+  if (sort === "Name") sorted.sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === "Size") sorted.sort((a, b) => a.size - b.size);
+  const home = !q && page === "Discover";
   return (
-    <div className="kt">
+    <div className="shell" data-theme={theme}>
       <aside>
-        <div className="kt-brand" data-tauri-drag-region>
-          <img src="/app-icon.svg" alt="" />
+        <div className="brand" data-tauri-drag-region>
+          <img alt="" src="/app-icon.svg" />
           KITE
         </div>
         <nav>
-          {nav('Discover')}
-          {nav('Instant')}
-          {nav('Apps')}
-          {nav('Games')}
+          {nav("Discover")}
+          {nav("Apps")}
+          {nav("Games")}
           <hr />
-          <button onClick={onLibrary}>
-            <Library />
-            Library
-          </button>
-          {nav('Saved')}
-          <button onClick={onSources}>
-            <ShoppingBag />
-            Sources
-          </button>
+          {nav("Library")}
+          {nav("Saved")}
         </nav>
-        <nav className="kt-bottom">
-          <button onClick={() => experiments()}>
-            <FlaskConical />
-            Test lab
-          </button>
-          <button onClick={onSettings}>
-            <Settings />
-            Settings
-          </button>
-          <button onClick={onLibrary} className="kt-state">
-            <i data-live={running} />
-            {hasEngine === false ? 'Set up Android' : running ? 'Android online' : status?.state || 'Checking…'}
-          </button>
+        <nav className="bottom">
+          {nav("Settings")}
+          <div className="status">
+            <b />
+            KITE Core<span>0.3</span>
+          </div>
         </nav>
       </aside>
-      <main>
+      <div className="workspace">
         <header data-tauri-drag-region>
-          <label>
+          <label className="search">
             <Search />
             <input
-              type="search"
+              ref={search}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                content.current?.scrollTo(0, 0);
+              }}
               placeholder="Search apps and games"
               aria-label="Search apps and games"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              ref={search}
             />
-            {!query && <kbd>Ctrl K</kbd>}
+            {query ? (
+              <button aria-label="Clear search" onClick={() => setQuery("")}>
+                <X />
+              </button>
+            ) : (
+              <kbd>Ctrl K</kbd>
+            )}
           </label>
-          <button className="kt-import" onClick={() => onImport().catch((e) => say(String(e), true))}>
-            <PackagePlus />
-            Import APK
+          <button
+            className="import"
+            disabled={!!busy}
+            onClick={() => run()}
+            title="Ctrl O"
+          >
+            {busy === "file" ? <LoaderCircle className="spin" /> : <Plus />}Open
+            APK
           </button>
-          <div className="kt-controls">
-            <button aria-label="Minimize" onClick={() => windowControl('minimize')}>
+          <div className="window">
+            <button aria-label="Minimize" onClick={() => win?.minimize()}>
               <Minus />
             </button>
-            <button aria-label="Maximize" onClick={() => windowControl('maximize')}>
+            <button aria-label="Maximize" onClick={() => win?.toggleMaximize()}>
               <Square />
             </button>
-            <button aria-label="Close" onClick={() => windowControl('close')}>
+            <button aria-label="Close" onClick={() => win?.close()}>
               <X />
             </button>
           </div>
         </header>
-        <div className="kt-scroll" ref={pane}>
-          {busy && (
-            <p role="status" className="kt-note">
-              Preparing {catalog.find((i) => i.id === busy)?.name || 'local APK'}…
-            </p>
-          )}
-          {hasEngine === false && !term && page === 'Apps' && (
-            <button onClick={onLibrary} className="kt-note">
-              Set up AndroidLite for standard installs <ArrowRight />
-            </button>
-          )}
-          {page === 'Discover' && !term ? (
+        <main ref={content}>
+          {home ? (
             <>
-              <div className="kt-hero">
-                <div className="kt-kicker">KITE CORE</div>
-                <h1>Instant play.</h1>
-                <p>Four games. No Android setup.</p>
-                <button onClick={() => go('Instant')}>
-                  Play with Core <ArrowRight />
+              <div className={"hero " + (slide ? "snow" : "coast")}>
+                {!slide && (
+                  <KiteScene
+                    className="kite"
+                    mode={busy ? "climb" : "float"}
+                    altitude={busy ? 0.66 : 0.5}
+                  />
+                )}
+                <div className="copy">
+                  <div className="overline">
+                    {slide ? "GAME COLLECTION" : "KITE CORE"}
+                  </div>
+                  <h1>{slide ? "Take a break." : "Ready to fly."}</h1>
+                  <p>
+                    {slide
+                      ? "Four quick games with desktop controls."
+                      : "Lightweight apps and games for Windows."}
+                  </p>
+                  <button onClick={() => go(slide ? "Games" : "Apps")}>
+                    {slide ? "Browse games" : "Explore apps"}
+                    <ArrowRight />
+                  </button>
+                </div>
+                <div className="slides">
+                  {[ChevronLeft, ChevronRight].map((I, i) => (
+                    <button
+                      key={i}
+                      aria-label={i ? "Next feature" : "Previous feature"}
+                      onClick={() => setSlide(1 - slide)}
+                    >
+                      <I />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {section("Apps", apps)}
+              {section("Games", games)}
+            </>
+          ) : !q && page === "Settings" ? (
+            <>
+              <h1>Settings</h1>
+              <h2>Appearance</h2>
+              <div className="row">
+                <div>
+                  Theme<small>Choose a look for the launcher.</small>
+                </div>
+                <div className="toggle">
+                  {Object.entries(themes).map(([name, I]) => (
+                    <button
+                      key={name}
+                      aria-pressed={theme === name}
+                      onClick={() => {
+                        localStorage.setItem("kite.theme", name);
+                        setTheme(name);
+                      }}
+                    >
+                      <I />
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="row">
+                <div>
+                  Motion<small>Reduce animation on slower PCs.</small>
+                </div>
+                <div className="toggle">
+                  {(["full", "reduced", "off"] as Motion[]).map((m) => (
+                    <button
+                      key={m}
+                      aria-pressed={m === motion}
+                      onClick={() => setPref("motion", m)}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <h2>On this PC</h2>
+              <div className="row">
+                <div>
+                  Offline packages
+                  <small>
+                    {library.length} in your library ·{" "}
+                    {size(catalog.filter(has).reduce((t, a) => t + a.size, 0))}
+                  </small>
+                </div>
+                <button className="link" onClick={() => go("Library")}>
+                  Manage <ChevronRight />
                 </button>
               </div>
-              {section(
-                catalog.filter((i) => i.core),
-                'Instant games',
-                'Instant',
-              )}
-              {section(catalog.filter((i) => !i.game).slice(0, 6), 'Essential apps', 'Apps')}
-              {section(catalog.filter((i) => i.game && !i.core).slice(0, 6), 'Games to try', 'Games')}
+              <div className="row">
+                <div>
+                  KITE Core 0.3.0
+                  <small>
+                    Only the seven listed APK versions are supported. Downloads
+                    come from F-Droid and are checked against the built-in
+                    SHA-256 list.
+                  </small>
+                </div>
+                <Info />
+              </div>
+              <div className="row">
+                <div>
+                  Shortcuts
+                  <small>
+                    Ctrl K to search · Ctrl O to open an APK · Esc to close
+                    dialogs
+                  </small>
+                </div>
+                <Keyboard />
+              </div>
             </>
           ) : (
             <>
-              {section(matches, term ? 'Search results' : page)}
-              {page === 'Instant' && !term && (
-                <p className="kt-empty">
-                  KITE Core opens the web game inside each supported APK in its own window. The first launch
-                  downloads the game from F-Droid. Open a title for controls.
-                </p>
+              <div className="heading">
+                <h1>{q ? "Search results" : page}</h1>
+                {list.length > 1 && (
+                  <label className="sort">
+                    <select
+                      aria-label="Sort"
+                      value={sort}
+                      onChange={(e) => sortBy(e.target.value)}
+                    >
+                      <option>Featured</option>
+                      <option>Name</option>
+                      <option>Size</option>
+                    </select>
+                    <ChevronDown />
+                  </label>
+                )}
+              </div>
+              {list.length ? (
+                <>
+                  <p className="sub">
+                    {q
+                      ? list.length + " matched"
+                      : page === "Library"
+                        ? "Ready to open offline. Select an app to manage its download."
+                        : page === "Saved"
+                          ? "Bookmarked on this PC."
+                          : "Select a title for details and controls. Choose Get to download and open."}
+                  </p>
+                  <div className="grid listing">{sorted.map(item)}</div>
+                </>
+              ) : (
+                <div className="empty">
+                  {q ? (
+                    <Search />
+                  ) : page === "Saved" ? (
+                    <Bookmark />
+                  ) : (
+                    <PackageOpen />
+                  )}
+                  <h2>
+                    {q
+                      ? "No matches"
+                      : page === "Saved"
+                        ? "No saved titles yet"
+                        : "Your library is empty"}
+                  </h2>
+                  <p>
+                    {q
+                      ? "Try a name or category."
+                      : page === "Saved"
+                        ? "Choose Save in the app details to keep a favorite here."
+                        : "Get an app from Discover or drop a supported APK here."}
+                  </p>
+                  <button
+                    className="action full"
+                    onClick={() => go("Discover")}
+                  >
+                    Browse Discover
+                  </button>
+                </div>
               )}
             </>
           )}
-        </div>
-      </main>
-      <dialog ref={modal} onClose={() => select(undefined)} aria-labelledby="kt-title">
-        {selected && (
-          <>
-            <button className="kt-close" aria-label="Close details" onClick={() => modal.current?.close()}>
-              <X />
-            </button>
-            {icon(selected)}
-            <h2 id="kt-title">{selected.name}</h2>
-            <p>
-              {selected.genre} · {selected.version} · {(selected.size / 1e6).toFixed(1)} MB
-            </p>
-            <button
-              className="kt-source"
-              onClick={() => openUrl('https://f-droid.org/packages/' + selected.id + '/')}
-            >
-              F-Droid <ArrowUpRight />
-            </button>
-            {selected.core ? (
-              <>
-                <p>
-                  <strong>KITE Core</strong> · Experimental
-                </p>
-                <p>{selected.controls}</p>
-                <p>Plays the bundled web game without AndroidLite. Android-only features may be unavailable.</p>
-              </>
-            ) : (
-              <p>Requires AndroidLite. Compatibility untested.</p>
-            )}
-            <div className="kt-actions">
-              {action(selected)}
-              <button aria-pressed={saved.includes(selected.id)} onClick={() => bookmark(selected.id)}>
-                <Bookmark />
-                {saved.includes(selected.id) ? 'Saved' : 'Save'}
-              </button>
-            </div>
-            <button className="kt-source" onClick={() => experiments(selected)}>
-              Test with Lunaria <FlaskConical />
-            </button>
-          </>
-        )}
-      </dialog>
-      <dialog ref={lab} aria-labelledby="lab-title">
-        <button className="kt-close" aria-label="Close lab" onClick={() => lab.current?.close()}>
-          <X />
-        </button>
-        <h2 id="lab-title">Test lab</h2>
-        <p>
-          Try {test?.name || 'a local APK'} in Lunaria without starting AndroidLite. This experimental runtime
-          may crash or display a black screen.
-        </p>
-        <button className="kt-source" onClick={() => openUrl('https://github.com/yui0/lunaria/releases')}>
-          Lunaria releases <ArrowUpRight />
-        </button>
-        <p>
-          Only use trusted files. Select the extracted lunaria.exe
-          {test ? ' to download and run this app.' : ' and then your APK.'} Apps run outside AndroidLite’s VM.
-        </p>
-        <div className="kt-actions">
-          <button disabled={!!busy} className="kt-get" onClick={runTest}>
-            Choose lunaria.exe
+        </main>
+      </div>
+      <dialog
+        ref={dialog}
+        onCancel={close}
+        onClick={(e) => {
+          if (e.target === dialog.current) close();
+        }}
+      >
+        <div className="detail">
+          <button className="close" aria-label="Close details" onClick={close}>
+            <X />
           </button>
-        </div>
-        <button
-          className="kt-source"
-          onClick={() =>
-            openUrl(
-              'https://github.com/MrRealORG/kite/issues/new?title=' +
-                encodeURIComponent('[Compatibility] ' + (test?.name || 'Local APK')) +
-                '&body=' +
-                encodeURIComponent(
-                  'Package and version — ' +
-                    (test ? test.id + ' ' + test.version : '') +
-                    '\nWindows build — \nKITE build and engine version — \nCPU, GPU and renderer — \nSteps and last working screen — \nControls, audio and performance — \nRemove personal information before posting.',
-                ),
+          {error ? (
+            <>
+              <CloudOff />
+              <h2>Couldn’t open app</h2>
+              <p>{error}</p>
+              <button className="action full" onClick={close}>
+                Got it
+              </button>
+            </>
+          ) : (
+            selected && (
+              <>
+                <Icon app={selected} />
+                <h2>{selected.name}</h2>
+                <p>
+                  {selected.genre} · v{selected.version} · {size(selected.size)}
+                </p>
+                <div className="actions">
+                  {action(selected, true)}
+                  <button
+                    className="save"
+                    aria-pressed={saved.includes(selected.id)}
+                    onClick={() => bookmark(selected)}
+                  >
+                    <Bookmark />
+                    {saved.includes(selected.id) ? "Saved" : "Save"}
+                  </button>
+                </div>
+                <div className="hint">
+                  <Keyboard />
+                  <span>{selected.controls}</span>
+                </div>
+                <div className="hint">
+                  <HardDrive />
+                  <span>
+                    {has(selected) ? "Available offline" : "F-Droid download"} ·{" "}
+                    {selected.core === "dex"
+                      ? "Selected DEX methods with KITE controls"
+                      : "Offline web content from the APK"}
+                  </span>
+                </div>
+                <details>
+                  <summary>Package information</summary>
+                  <small>
+                    {selected.file}
+                    <br />
+                    SHA-256
+                    <br />
+                    {selected.sha256}
+                  </small>
+                </details>
+                {has(selected) && (
+                  <button
+                    className="remove"
+                    disabled={!!busy}
+                    onClick={() => (confirm ? remove(selected) : ask(true))}
+                  >
+                    <Trash2 />
+                    {confirm
+                      ? "Confirm removal of local APK"
+                      : "Remove download"}
+                  </button>
+                )}
+              </>
             )
-          }
-        >
-          Report a test on GitHub <ArrowUpRight />
-        </button>
+          )}
+        </div>
       </dialog>
+      {drag && (
+        <div className="drop">
+          <PackageOpen />
+          Drop an APK to open
+        </div>
+      )}
+      {!!toast && (
+        <div className="toast" role="status">
+          <Check />
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

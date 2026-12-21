@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Bad Pixel Detector</title>
+  <style>
+    body {
+      margin: 0;
+      background: black;
+      display: grid;
+      place-content: center;
+      min-height: 100vh;
+      cursor: pointer;
+      font:
+        16px "Segoe UI",
+        sans-serif;
+    }
+    main {
+      background: #fafbff;
+      color: #132039;
+      text-align: center;
+      border-radius: 24px;
+      padding: 22px 26px;
+      margin: 12px;
+    }
+    h1 {
+      font-size: 23px;
+      letter-spacing: -0.6px;
+    }
+    p {
+      line-height: 1.6;
+      color: #586579;
+    }
+    button {
+      font: inherit;
+      color: white;
+      background: #215bfc;
+      border: 0;
+      border-radius: 24px;
+      padding: 10px 30px;
+      cursor: pointer;
+    }
+  </style>
+  <main>
+    <h1>Bad Pixel Detector</h1>
+    <p>
+      F11 toggles full screen.<br />Click or press Space to cycle colors.<br />Press
+      Esc to return here.
+    </p>
+    <button>Start test</button>
+  </main>
+  <script>
+    let n = -1;
+    const main = document.querySelector("main");
+    async function next(dir = 1) {
+      const i = n < 0 ? 0 : (n + dir + 8) % 8;
+      const color = await (await fetch("/run/3" + i)).text();
+      if (!/^#[a-f0-9]{6}$/.test(color)) return;
+      n = i;
+      document.body.style.backgroundColor = color;
+      main.hidden = true;
+    }
+    document.onclick = () => next();
+    document.onkeydown = (e) => {
+      if (e.key === "F11" && !e.repeat) {
+        e.preventDefault();
+        (document.fullscreenElement
+          ? document.exitFullscreen()
+          : document.documentElement.requestFullscreen()
+        ).catch(() => {});
+        return;
+      }
+      if (e.key === "Escape") {
+        n = -1;
+        main.hidden = false;
+        document.body.style.backgroundColor = "black";
+      }
+      if (
+        [" ", "ArrowLeft", "ArrowRight", "Enter"].includes(e.key) &&
+        !e.repeat
+      ) {
+        e.preventDefault();
+        next(e.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+  </script>
+</html>

@@ -1,5 +1,6 @@
 //! Offline asset runtime. Only byte-identical, catalogued APKs can enter this path.
 //! All reads are from the same verified byte buffer. Never extract APK files to disk.
+mod dex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -33,6 +34,7 @@ fn profiles() -> Vec<Profile> {
 
 pub struct Game {
     pub profile: Profile,
+    dex: Option<dex::Dex>,
     files: HashMap<String, Vec<u8>>,
 }
 
@@ -85,6 +87,25 @@ impl Game {
             return Err("Invalid APK".into());
         }
         let mut files = HashMap::new();
+        if root == "dex" {
+            let html: &[u8] = match profile.id.as_str() {
+                "dudeofx.eval" => include_bytes!("calc.html"),
+                "tk.al54.dev.badpixels" => include_bytes!("pixels.html"),
+                _ => return Err("No DEX profile".into()),
+            };
+            let mut bytes = Vec::new();
+            zip.by_name("classes.dex")
+                .map_err(|e| e.to_string())?
+                .take(MAX_ASSETS)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            files.insert("index.html".into(), html.to_vec());
+            return Ok(Some(Self {
+                profile,
+                files,
+                dex: Some(dex::Dex::parse(&bytes)),
+            }));
+        }
         let mut budget = MAX_ASSETS;
         for n in 0..zip.len() {
             let file = zip.by_index(n).map_err(|e| e.to_string())?;
@@ -114,7 +135,11 @@ impl Game {
         if !files.contains_key("index.html") {
             return Err("Missing entry point".into());
         }
-        Ok(Some(Self { profile, files }))
+        Ok(Some(Self {
+            profile,
+            files,
+            dex: None,
+        }))
     }
 
     pub fn asset(&self, path: &str) -> Option<(&'static str, &[u8])> {
@@ -125,6 +150,24 @@ impl Game {
         Some((mime(key)?, self.files.get(key)?.as_slice()))
     }
 
+    pub fn response(&self, path: &str) -> Option<(&'static str, Vec<u8>)> {
+        if let Some(hex) = path.strip_prefix("/run/") {
+            let dex = self.dex.as_ref()?;
+            if hex.len() > 192 || hex.len() % 2 != 0 || !hex.is_ascii() {
+                return None;
+            }
+            let bytes = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+                .collect::<Option<Vec<_>>>()?;
+            let input = std::str::from_utf8(&bytes).ok()?;
+            let result = dex
+                .action(&self.profile.id, input)
+                .unwrap_or_else(|e| e.to_string());
+            return Some(("text/plain; charset=utf-8", result.into_bytes()));
+        }
+        self.asset(path).map(|(mime, b)| (mime, b.to_vec()))
+    }
     pub fn controls(&self) -> &'static str {
         match self.profile.id.as_str() {
             "org.asafonov.accelerace" => include_str!("steer.js"),
@@ -157,7 +200,10 @@ mod tests {
         assert!(!apps.is_empty());
         for p in apps {
             assert!(p.size > 0 && p.size <= MAX_APK && p.sha256.len() == 64);
-            assert!(matches!(p.core.as_deref(), Some("assets/" | "assets/www/")));
+            assert!(matches!(
+                p.core.as_deref(),
+                Some("assets/" | "assets/www/" | "dex")
+            ));
         }
     }
     #[test]

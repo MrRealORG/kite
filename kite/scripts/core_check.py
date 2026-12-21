@@ -61,6 +61,27 @@ def exercise(page, package):
         page.locator("#new-commander-name").wait_for(state="hidden")
         page.wait_for_timeout(350)
         assert 'System Info' in page.locator('body').inner_text()
+    elif package == "dudeofx.eval":
+        for expr, result in [("2+3*4", "14"), ("sqrt(25)", "5"), ("3.5/2", "1.75"), ("4^2", "16"), ("(10+3)*2", "26"), ("2+", "Check expression")]:
+            page.locator("input").fill(expr)
+            page.keyboard.press("Enter")
+            page.wait_for_function("x => document.querySelector('output').textContent === x", arg=result)
+        page.locator("button", has_text="AC").click()
+        for key in ["9", "×", "8", "="]:
+            page.get_by_role("button", name=key, exact=True).click()
+        page.wait_for_function("() => document.querySelector('output').textContent === '72'")
+    elif package == "tk.al54.dev.badpixels":
+        page.locator("button").click()
+        page.locator("main").wait_for(state="hidden")
+        for rgb in ["255, 0, 0","0, 255, 0","0, 0, 255","0, 255, 255","255, 0, 255","255, 255, 0","255, 255, 255","0, 0, 0"]:
+            page.keyboard.press("Space")
+            page.wait_for_function("x => document.body.style.backgroundColor === 'rgb('+x+')'", arg=rgb)
+    elif package == "nl.hansdezwart.bgclock":
+        if not page.locator("#sheet.on").count():
+            page.locator("#settings").click()
+        page.locator("#t-split").click()
+        assert page.locator("#t-split").get_attribute("aria-checked") == "true"
+        page.locator("#done").click()
     else:
         raise AssertionError("Add an input test for " + package)
 

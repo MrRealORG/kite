@@ -9,12 +9,12 @@ fn main() {
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let (mime, bytes) = match line.as_str() {
-            "controls" => ("text/javascript", game.controls().as_bytes()),
-            "policy" => ("text/plain", kite_core::POLICY.as_bytes()),
-            _ => game.asset(&line).unwrap_or(("missing", &[])),
+            "controls" => ("text/javascript", game.controls().as_bytes().to_vec()),
+            "policy" => ("text/plain", kite_core::POLICY.as_bytes().to_vec()),
+            _ => game.response(&line).unwrap_or(("missing", vec![])),
         };
         writeln!(out, "{} {}", bytes.len(), mime).unwrap();
-        out.write_all(bytes).unwrap();
+        out.write_all(&bytes).unwrap();
         out.flush().unwrap();
     }
 }

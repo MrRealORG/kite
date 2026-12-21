@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kite",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "dev.androidlite.kite",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -23,8 +23,7 @@
       "nsis": { "installMode": "perMachine", "compression": "lzma" }
     },
     "fileAssociations": [
-      { "ext": ["apk"], "name": "Android app", "description": "Android app (APK)", "role": "Viewer", "mimeType": "application/vnd.android.package-archive" },
-      { "ext": ["xapk", "apks", "apkm"], "name": "Android app bundle", "description": "Android app bundle", "role": "Viewer" }
+      { "ext": ["apk"], "name": "Android app", "description": "Android app (APK)", "role": "Viewer", "mimeType": "application/vnd.android.package-archive" }
     ]
   }
 }
