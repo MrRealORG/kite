@@ -10,7 +10,7 @@ The control panel and APK installer for AndroidLite, on Windows 10 (2004+) and 1
   pause when idle, adb), and Look (animations Full / Light / Off, sky, accent colour, compact).
 - Drop an APK anywhere on the panel to install it.
 
-Kite holds no engine logic. Every action is a `dsa` command (`status`, `apps`, `settings`,
+Standard app management uses a `dsa` command (`status`, `apps`, `settings`,
 `apk-info`, `install --progress`, `launch`), so the engine stays the one source of truth.
 
 ## Light on old PCs
@@ -32,7 +32,7 @@ By hand on Windows (Node 22, Rust stable):
 ```
 cd kite
 npm ci
-npx tauri icon public/kite.svg
+npx tauri icon public/app-icon.svg
 npx tauri build
 ```
 
@@ -47,3 +47,7 @@ then `dsa` on PATH.
 Animated parts from React Bits (ShinyText, GradientText, SpotlightCard, StarBorder, ClickSpark,
 CountUp; MIT + Commons Clause). Toggles, loader and buttons follow Uiverse-style CSS; cards and
 layout follow Watermelon UI dashboards.
+
+The Store uses Inter (SIL OFL), Lucide icons (ISC and MIT) and F-Droid package metadata and app icons. Names and icons belong to their respective projects. Source paths and SHA-256 values are recorded in src/catalog.json, relative to https://f-droid.org/repo/. Index snapshot SHA-256 is 2e29fa42ff2289f5c637581b6f7e1a86e9a1d31ce226375088c706b12184a4e6. The catalog is static. If upstream removes a version, refresh the pins before offering it again. Cached files are under the Tauri app cache directory in store/.
+
+Additions to this preview include the Rust downloader, KITE Store, graphics report, and opt-in Lunaria test launcher. See the top-level README for scope and limitations.

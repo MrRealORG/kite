@@ -64,6 +64,7 @@ export type Settings = {
   file_sharing?: boolean;
   app_fullscreen?: string;
   render_gpu?: string;
+  vulkan_driver?: 'auto' | 'native' | 'dozen';
 };
 
 export type ApkInfo = {
@@ -277,7 +278,7 @@ export function plain(message: string): string {
     case 'no-image':
       return 'Android is still downloading. Kite starts it when it is ready.';
     case 'graphics':
-      return "Your PC needs Microsoft's free graphics pack to show Android.";
+      return "AndroidLite could not initialize graphics. Check Settings → Graphics report.";
   }
   return m.charAt(0).toUpperCase() + m.slice(1);
 }

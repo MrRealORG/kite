@@ -1,6 +1,6 @@
 // Kite: the control panel and the APK installer of AndroidLite.
 //
-// Kite holds no engine logic of its own. Every action goes through the engine's `dsa` command
+// Standard installs use the engine’s dsa command
 // line (status, apps, settings, apk-info, install, launch), so Kite stays a thin, light front
 // end and the engine stays the one source of truth.
 //
@@ -15,6 +15,54 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+mod catalog;
+
+#[tauri::command]
+async fn store_install(app: AppHandle, id: String) -> Result<(), String> {
+    let apk = store_file(&app, id).await?;
+    show_installer(&app, &apk).map_err(|e| e.to_string())
+}
+
+async fn store_file(app: &AppHandle, id: String) -> Result<PathBuf, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("store");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = Command::new("curl.exe");
+        cmd.args(["-q", "--silent", "--fail", "--location", "--proto-redir", "=https"]);
+        hidden(&mut cmd);
+        catalog::download(&id, &dir, cmd)
+    }).await.map_err(|e| e.to_string())?
+}
+
+// No arbitrary executable or APK path from the renderer. The user explicitly
+// selects a trusted, separately installed runtime in a native dialog each time.
+#[tauri::command]
+async fn test_lunaria(app: AppHandle, id: Option<String>) -> Result<bool, String> {
+    let Some(exe) = rfd::AsyncFileDialog::new()
+        .set_title("Select a trusted lunaria.exe to run this APK outside AndroidLite")
+        .add_filter("Lunaria", &["exe"]).pick_file().await else { return Ok(false) };
+    let path = exe.path();
+    if !path.is_absolute() || !exe.file_name().eq_ignore_ascii_case("lunaria.exe") {
+        return Err("Choose lunaria.exe from your extracted Windows release.".into());
+    }
+    let apk = match id {
+        Some(key) => store_file(&app, key).await?,
+        None => match pick_apk().await {Some(file) => PathBuf::from(file), None => return Ok(false)},
+    };
+    let mut child = Command::new(path)
+        .current_dir(path.parent().ok_or("Missing runtime directory")?)
+        .arg(apk)
+        .stdin(Stdio::null())
+        .spawn().map_err(|e| format!("Lunaria could not start: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!("Lunaria closed during startup ({status})."));
+        }
+        std::thread::spawn(move || { let _ = child.wait(); });
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
 
 /// The files Kite installs.
 const APP_FILES: [&str; 4] = ["apk", "xapk", "apks", "apkm"];
@@ -664,7 +712,7 @@ fn show_panel(app: &AppHandle) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("index.html?mode=panel".into()))
         .title("Kite")
-        .inner_size(1040.0, 660.0)
+        .inner_size(1180.0, 760.0)
         .min_inner_size(820.0, 540.0)
         .decorations(false)
         .transparent(true)
@@ -739,7 +787,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             open_for(app, &args);
         }))
-        .invoke_handler(tauri::generate_handler![dsa, engine_installed, setup_engine, fetch_launcher, open_url, install_graphics_pack, list_drives, engine_data_folder, install_apk, open_panel, open_installer, pick_apk])
+        .invoke_handler(tauri::generate_handler![test_lunaria, store_install, dsa, engine_installed, setup_engine, fetch_launcher, open_url, install_graphics_pack, list_drives, engine_data_folder, install_apk, open_panel, open_installer, pick_apk])
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             open_for(app.handle(), &args);

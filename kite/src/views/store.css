@@ -1,0 +1,400 @@
+.kt {
+  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(175px, 17vw, 232px) 1fr;
+  background: white;
+  color: #161920;
+  font:
+    500 14px/1.45 'Inter Variable',
+    'Segoe UI',
+    sans-serif;
+  color-scheme: light;
+  --blue: #174df6;
+  --pad: clamp(24px, 3vw, 50px);
+  --top: 76px;
+  --accent: var(--blue);
+}
+.kt button,
+.kt label,
+.kt header,
+.kt-brand,
+.kt-heading,
+.kt article,
+.kt-actions {
+  display: flex;
+  align-items: center;
+}
+.kt svg {
+  height: 19px;
+  width: 19px;
+  stroke-width: 1.8;
+  flex: none;
+}
+.kt button {
+  gap: 10px;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.kt aside {
+  background: #f7f8fa;
+  border-right: 1px solid #eceef1;
+  padding: 0 15px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.kt-brand {
+  height: var(--top);
+  padding-left: 13px;
+  gap: 7px;
+  font-weight: 950;
+  font-size: 26px;
+  letter-spacing: -1.6px;
+  color: #080910;
+}
+.kt-brand img {
+  width: 37px;
+  pointer-events: none;
+}
+.kt nav {
+  display: grid;
+  gap: 5px;
+}
+.kt aside nav:first-of-type {
+  margin-top: 10px;
+}
+.kt nav button {
+  padding: 11px 14px;
+  gap: 13px;
+  border-radius: 10px;
+  color: #505560;
+  letter-spacing: -0.25px;
+}
+.kt nav button:hover,
+.kt-import:hover,
+.kt-controls button:hover,
+.kt-close:hover {
+  background: #eceef3;
+}
+.kt nav button[aria-current] {
+  background: #e6edff;
+  color: #144ae9;
+  font-weight: 650;
+}
+.kt hr {
+  border-color: #e2e6ee;
+  margin: 13px 12px;
+}
+.kt-bottom {
+  margin-top: auto;
+}
+.kt nav .kt-state {
+  font-size: 12px;
+  color: #636975;
+  gap: 10px;
+}
+.kt-state i {
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  margin: 0 6px;
+  background: #9098a8;
+}
+.kt-state i[data-live='true'] {
+  background: #12b879;
+  box-shadow: 0 0 0 4px #ddf5ec;
+}
+.kt main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.kt header {
+  height: var(--top);
+  padding: 0 10px 0 var(--pad);
+  flex: none;
+  gap: 18px;
+}
+.kt label {
+  background: #f5f6f8;
+  padding: 0 13px;
+  border-radius: 11px;
+  height: 40px;
+  color: #666f7d;
+  width: min(42vw, 470px);
+  gap: 9px;
+}
+.kt label:focus-within {
+  box-shadow: 0 0 0 2px #b5caff;
+}
+.kt input {
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  color: #111827;
+  font-size: 13px;
+}
+.kt input::placeholder {
+  color: #757c88;
+}
+.kt kbd {
+  font: 500 11px 'Inter Variable';
+  padding: 2px 6px;
+  background: white;
+  border: 1px solid #e3e6eb;
+  border-radius: 5px;
+}
+.kt .kt-import {
+  margin-left: auto;
+  padding: 9px 13px;
+  border: 1px solid #e1e4e9;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 8px;
+  white-space: nowrap;
+}
+.kt-controls {
+  display: flex;
+}
+.kt-controls button {
+  width: 40px;
+  height: 36px;
+  border-radius: 7px;
+  justify-content: center;
+}
+.kt-controls svg {
+  width: 15px;
+}
+.kt-controls button:nth-child(2) svg {
+  width: 12px;
+}
+.kt-controls button:last-child:hover {
+  background: #d93030;
+  color: white;
+}
+.kt-scroll {
+  padding: 6px var(--pad) 35px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #dde1e8 transparent;
+  flex: 1;
+}
+.kt-hero {
+  background: #02369d url(/summit.webp) center 50% / cover;
+  border-radius: 21px;
+  overflow: hidden;
+  color: white;
+  padding-left: 4.8%;
+  height: clamp(226px, 23vw, 365px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+.kt-kicker {
+  font-size: 10px;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+.kt h1 {
+  font-size: clamp(36px, 4vw, 68px);
+  letter-spacing: -0.06em;
+  font-weight: 740;
+  margin: 13px 0 7px;
+  line-height: 1.1;
+}
+.kt-hero p {
+  font-size: clamp(13px, 1.15vw, 17px);
+  color: #e3edff;
+  letter-spacing: -0.2px;
+}
+.kt-hero button {
+  background: white;
+  color: #101829;
+  border-radius: 30px;
+  padding: 11px 18px;
+  margin-top: clamp(17px, 2vw, 32px);
+  font-size: 13px;
+  font-weight: 650;
+}
+.kt-hero button:hover {
+  background: #dceaff;
+}
+.kt-hero svg,
+.kt-heading svg,
+.kt-source svg {
+  width: 16px;
+  height: 16px;
+}
+.kt-heading {
+  justify-content: space-between;
+  margin: 28px 0 11px;
+}
+.kt-scroll > section:first-child .kt-heading {
+  margin-top: 5px;
+}
+.kt h2 {
+  font-weight: 710;
+  letter-spacing: -0.85px;
+  font-size: 23px;
+}
+.kt-heading button,
+.kt-source {
+  color: var(--blue);
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.kt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: clamp(22px, 3vw, 52px);
+}
+.kt article {
+  gap: 7px;
+  padding: 13px 0;
+}
+.kt article:nth-child(n + 4) {
+  border-top: 1px solid #eff0f3;
+}
+.kt .kt-info {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  gap: 13px;
+}
+.kt-info span {
+  min-width: 0;
+}
+.kt-info:hover strong,
+.kt-heading button:hover {
+  color: #0926ae;
+}
+.kt-info strong,
+.kt-info small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.kt-info strong {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+}
+.kt-info small,
+.kt-empty,
+.kt dialog p {
+  font-size: 12px;
+  color: #6c7380;
+  margin-top: 3px;
+}
+.kt-info img {
+  width: clamp(42px, 4.4vw, 62px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  flex: none;
+  border-radius: 23%;
+}
+.kt-get,
+.kt-actions button {
+  justify-content: center;
+  border-radius: 30px;
+  background: #eff3ff;
+  color: #174ce7;
+  font-weight: 650;
+  font-size: 13px;
+  min-width: 62px;
+  height: 31px;
+}
+.kt-get:hover {
+  background: #dfe9ff;
+}
+.kt dialog {
+  margin: auto;
+  width: 390px;
+  border: 0;
+  border-radius: 22px;
+  padding: 30px;
+  color: inherit;
+  background: white;
+  box-shadow: 0 20px 90px #17234826;
+}
+.kt dialog::backdrop {
+  background: #121a3855;
+}
+.kt dialog img {
+  width: 72px;
+  border-radius: 16px;
+  margin-bottom: 14px;
+}
+.kt .kt-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border-radius: 50%;
+  padding: 8px;
+}
+.kt dialog p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.kt-source {
+  margin: 12px 0;
+}
+.kt-actions {
+  margin-top: 22px;
+  gap: 10px;
+}
+.kt-actions button {
+  height: 40px;
+  flex: 1;
+}
+.kt-actions .kt-get {
+  background: var(--blue);
+  color: white;
+}
+.kt-note {
+  font-size: 13px;
+  color: #1845b3;
+  background: #eff4ff;
+  border-radius: 10px;
+  margin-bottom: 12px;
+  padding: 10px 15px;
+}
+@media (max-width: 1060px) {
+  .kt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kt article:nth-child(n + 3) {
+    border-top: 1px solid #eff0f3;
+  }
+  .kt header {
+    gap: 8px;
+  }
+  .kt-controls button {
+    width: 32px;
+  }
+  .kt-hero {
+    background-position: 64% 50%;
+  }
+  .kt label {
+    max-width: 35vw;
+  }
+}
+@media (max-height: 630px) {
+  .kt {
+    --top: 60px;
+  }
+  .kt nav button {
+    padding-block: 8px;
+  }
+  .kt-hero {
+    height: 200px;
+  }
+  .kt-heading {
+    margin-top: 14px;
+  }
+}

@@ -66,8 +66,8 @@ export default function Stores({ say, reloadApps }: { say: (t: string, bad?: boo
                     : gapps.restart_needed
                       ? 'Almost there. Restart Android to finish.'
                       : playOn
-                        ? 'Installed. Sign in with your Google account and get any app.'
-                        : 'Install apps straight from Google Play, like on a phone.'}
+                        ? 'Installed. App availability depends on Google Play and your device.'
+                        : 'Compatibility depends on the app and device certification.'}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">

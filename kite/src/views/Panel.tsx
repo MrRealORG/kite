@@ -5,13 +5,14 @@ import Sky from '../components/Sky';
 import ChromeText from '../components/ChromeText';
 import { KiteLoader, Segmented, Toggle } from '../components/ui/controls';
 import { IconClose, IconFull, IconGear, IconMax, IconMin, IconMore, IconPlay, IconPlus, IconPower, IconSearch, IconShortcut, IconTrash, IconUpload, IconWindow } from '../components/ui/icons';
-import { LAUNCHER, blocker, imageDownload, installGraphicsPack, listDrives, engineDataFolder, plain, engine, type Drive, type ImageDownload, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
+import { dsaJson, LAUNCHER, blocker, imageDownload, installGraphicsPack, listDrives, engineDataFolder, plain, engine, type Drive, type ImageDownload, engineInstalled, openAndroid, iconSrc, inApp, openInstaller, pickApk, setupEngine, windowControl, type App, type SetupEvent, type Settings, type Status } from '../lib/dsa';
 import { tileColor } from '../lib/tiles';
+import Storefront from './Storefront';
 import Stores from './Stores';
 import { setPref, usePrefs, type Motion, type Sky as SkyPref } from '../lib/prefs';
 
-type Tab = 'apps' | 'store' | 'settings';
-const TAB_LABEL: Record<Tab, string> = { apps: 'Apps', store: 'Get apps', settings: 'Settings' };
+type Tab = 'discover' | 'apps' | 'store' | 'settings';
+const TAB_LABEL: Record<Tab, string> = { discover: 'KITE Store', apps: 'Library', store: 'Sources', settings: 'Settings' };
 
 const STATE_TEXT: Record<string, { label: string; tone: string }> = {
   Active: { label: 'Android is running', tone: 'ok' },
@@ -26,7 +27,7 @@ const STATE_TEXT: Record<string, { label: string; tone: string }> = {
 const ease = [0.22, 1, 0.36, 1] as const;
 
 export default function Panel() {
-  const [tab, setTab] = useState<Tab>('apps');
+  const [tab, setTab] = useState<Tab>('discover');
   const [status, setStatus] = useState<Status>();
   const [apps, setApps] = useState<App[]>();
   const [settings, setSettings] = useState<Settings>();
@@ -149,6 +150,11 @@ export default function Panel() {
     setOpening(undefined);
   };
 
+  useEffect(() => {
+    window.addEventListener('focus', loadApps);
+    return () => window.removeEventListener('focus', loadApps);
+  }, [loadApps]);
+
   const addApp = async () => {
     const file = await pickApk();
     if (file) openInstaller(file).catch(e => say(String(e), true));
@@ -156,6 +162,9 @@ export default function Panel() {
 
   return (
     <div className="window">
+      {tab === 'discover' ? <Storefront apps={apps ?? []} status={status} hasEngine={hasEngine}
+        onLibrary={() => setTab('apps')} onSources={() => setTab('store')} onSettings={() => setTab('settings')}
+        onImport={addApp} say={say} /> : <>
       <Sky
         kite={
           <div className="absolute right-[2%] top-[40px] h-[330px] w-[52%]" style={{ opacity: tab === 'apps' ? 1 : 0.55, transition: 'opacity .6s' }}>
@@ -170,7 +179,7 @@ export default function Panel() {
           Kite
         </div>
         <nav className="tabs glass" role="tablist">
-          {(['apps', 'store', 'settings'] as Tab[]).map(t => (
+          {(['discover', 'apps', 'store', 'settings'] as Tab[]).map(t => (
             <button key={t} role="tab" aria-selected={tab === t} className="tab" onClick={() => setTab(t)}>
               {tab === t && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ duration: 0.35, ease }} />}
               <span className="relative">{TAB_LABEL[t]}</span>
@@ -235,6 +244,7 @@ export default function Panel() {
         </AnimatePresence>
       </div>
 
+      </>}
       <AnimatePresence>
         {dragging && (
           <motion.div className="drop-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
@@ -493,13 +503,13 @@ function GraphicsNote() {
   return (
     <motion.div className="hero-note glass" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}>
       <div className="min-w-0 flex-1">
-        <div className="text-[13.5px] font-bold">Your PC needs a free graphics pack</div>
+        <div className="text-[13.5px] font-bold">AndroidLite graphics failed</div>
         <div className="mt-0.5 text-[12.5px] leading-snug" style={{ color: 'var(--muted)' }}>
           {step === 'installed'
-            ? 'Installed. Sign out of Windows and back in, then click Start Android.'
+            ? 'Pack installed or already available. Check Settings → Graphics report before retrying.'
             : step === 'store'
               ? 'Click Get in the Microsoft Store, then sign out of Windows and back in.'
-              : "Your graphics can't draw Android yet. Microsoft's Vulkan Compatibility Pack fixes it, even on old or no graphics cards."}
+              : "Check Settings → Graphics report first. The optional pack may help if native Vulkan is unavailable. CPU rendering can be slow."}
         </div>
       </div>
       {(step === 'idle' || step === 'busy') && (
@@ -686,6 +696,12 @@ function SettingsSheet({ settings: s, change }: { settings?: Settings; change: (
   return (
     <section className="sheet glass mt-5 flex-1">
       <div className="sheet-body pt-2">
+        <GraphicsReport/>
+        {s?.vulkan_driver && <Row title="AndroidLite renderer" hint="Restart Android after changing this. Dozen translates Vulkan to Direct3D 12.">
+          <Segmented<'auto'|'native'|'dozen'> id="renderer" value={s.vulkan_driver}
+            onChange={v=>change('vulkan-driver',v,{vulkan_driver:v},'Restart Android to apply')}
+            options={[{value:'auto',label:'Auto'},{value:'native',label:'Native'},{value:'dozen',label:'Dozen'}]}/>
+        </Row>}
         <Group title="Look">
           <Row title="Sky" hint="Auto follows the time: day, sunset, then the moon comes out.">
             <Segmented<SkyPref>
@@ -829,4 +845,34 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
       <div className="group-card">{children}</div>
     </div>
   );
+}
+
+type Plan = {outcome:string;reason:string};
+type Graphics = {auto:Plan; native:Plan; dozen:Plan; loader_failure?:string; compatibility_pack?:string};
+function GraphicsReport(){
+  const [data,setData]=useState<Graphics>();
+  const [message,setMessage]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function check(){
+    setBusy(true); setMessage('');setData(undefined);
+    try {
+      if(!inApp) throw new Error('Graphics detection needs the Windows build.');
+      const {vulkan}=await dsaJson<{vulkan?:Graphics}>(['gpus']);
+      if(!vulkan?.auto || !vulkan.native || !vulkan.dozen) throw new Error('No graphics report available from this engine version.');
+      setData(vulkan);
+    } catch(e){setMessage(e instanceof Error ? e.message : String(e));}
+    finally {setBusy(false);}
+  }
+  return <Group title="Graphics report">
+    <Row title="AndroidLite" hint="Check available renderers without starting Android.">
+      <button className="btn btn-glass glass" disabled={busy} onClick={check}>{busy?'Checking…':'Check graphics'}</button>
+    </Row>
+    {message && <p className="p-3" role="status">{message}</p>}
+    {data && <div className="p-3 select-text text-sm" role="status">
+      <p>Compatibility pack {data.compatibility_pack?'detected':'not detected'}</p>
+      {data.loader_failure && <p>{data.loader_failure}</p>}
+      {(['auto','native','dozen'] as const).map(k=><p className="mt-2" key={k}><b>{k} · {data[k].outcome}</b> {data[k].reason}</p>)}
+      {data.auto.outcome==='dozen-cpu' && <p>Auto uses the CPU. Games may run slowly.</p>}
+    </div>}
+  </Group>;
 }

@@ -14,8 +14,8 @@
    and everything stops while the window is hidden.
    ================================================================================ */
 :root {
-  --accent: #22c55e;
-  --accent-hover: #16a34a;
+  --accent: #2456ff;
+  --accent-hover: #1237df;
   --on-accent: #ffffff;
   --text: #13263a;
   --muted: #4d6378;

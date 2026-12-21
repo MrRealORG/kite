@@ -182,20 +182,20 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
     <svg viewBox={`0 0 ${W} ${H}`} className={className} aria-hidden="true" overflow="visible">
       <defs>
         <linearGradient id="sail-tl" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#4ade80" />
-          <stop offset="1" stopColor="#22c55e" />
+          <stop offset="0" stopColor="#6087ff" />
+          <stop offset="1" stopColor="#164cff" />
         </linearGradient>
         <linearGradient id="sail-tr" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fef9c3" />
-          <stop offset="1" stopColor="#facc15" />
+          <stop offset="0" stopColor="#d1f5ff" />
+          <stop offset="1" stopColor="#63dcff" />
         </linearGradient>
         <linearGradient id="sail-bl" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fde047" />
-          <stop offset="1" stopColor="#eab308" />
+          <stop offset="0" stopColor="#65deff" />
+          <stop offset="1" stopColor="#00aaff" />
         </linearGradient>
         <linearGradient id="sail-br" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#16a34a" />
-          <stop offset="1" stopColor="#15803d" />
+          <stop offset="0" stopColor="#234bff" />
+          <stop offset="1" stopColor="#0d26cc" />
         </linearGradient>
       </defs>
 
@@ -209,13 +209,13 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
             bows.current[i] = el;
           }}
           d="M-5,-2.6 Q-2.5,0 -5,2.6 L0,0 Z M5,-2.6 Q2.5,0 5,2.6 L0,0 Z"
-          fill={i % 2 ? '#22c55e' : '#fde047'}
+          fill={i % 2 ? '#164cff' : '#65deff'}
         />
       ))}
 
       <g ref={kite}>
         {/* soft shadow the sail casts on itself */}
-        <path d="M0,-38 L26,-10 L0,30 L-26,-10 Z" fill="#0b3d1f" opacity=".25" transform="translate(1.5 2)" />
+        <path d="M0,-38 L26,-10 L0,30 L-26,-10 Z" fill="#001e69" opacity=".25" transform="translate(1.5 2)" />
         {/* four sail panels, lit from the top left */}
         <path d="M0,-38 L-26,-10 L0,-10 Z" fill="url(#sail-tl)" />
         <path d="M0,-38 L26,-10 L0,-10 Z" fill="url(#sail-tr)" />
@@ -225,8 +225,8 @@ export default function KiteScene({ mode, altitude = 0.5, className, onFallen }:
         <path d="M0,-38 L-26,-10 L-8,-6 Z" fill="#fff" opacity=".18" />
         {/* hem and spars */}
         <path d="M0,-38 L26,-10 L0,30 L-26,-10 Z" fill="none" stroke="#f0fdf4" strokeOpacity=".85" strokeWidth="1.1" strokeLinejoin="round" />
-        <path d="M0,-38 V30" stroke="#5b4630" strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M-26,-10 Q0,-14 26,-10" stroke="#5b4630" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+        <path d="M0,-38 V30" stroke="#102775" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M-26,-10 Q0,-14 26,-10" stroke="#102775" strokeWidth="1.3" fill="none" strokeLinecap="round" />
         {/* bridle */}
         <path d="M0,-24 L6,4 L0,16" stroke="#1e293b" strokeOpacity=".35" strokeWidth=".6" fill="none" />
       </g>
