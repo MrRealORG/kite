@@ -4,10 +4,13 @@ name: kite
 
 on:
   push:
-    paths: ['kite/**', '.github/workflows/kite.yml']
+    paths: ['kite/**', '.github/workflows/kite.yml', '*.md']
   pull_request:
-    paths: ['kite/**', '.github/workflows/kite.yml']
+    paths: ['kite/**', '.github/workflows/kite.yml', '*.md']
   workflow_dispatch:
+
+env:
+  KITE_VERSION: 0.7.0
 
 jobs:
   build:
@@ -25,13 +28,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: kite/src-tauri
+          workspaces: |
+            kite/src-tauri
+            kite/core
       - name: Install
         run: npm ci
       - name: Icons from the Kite logo
         run: npx tauri icon app-icon.png
       - name: Build the UI (the Rust side embeds it, so it must exist first)
         run: npm run build
+      - name: Core tests (APK loader, DEX interpreter, ARM64 translator)
+        run: cargo test --release --manifest-path core/Cargo.toml
       - name: Unit tests (Rust side)
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build
@@ -41,6 +48,23 @@ jobs:
         run: |
           Get-ChildItem src-tauri/target/release/kite.exe, src-tauri/target/release/bundle/nsis/*.exe |
             ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Package KITE-${{ env.KITE_VERSION }}-Windows-x64.zip
+        shell: pwsh
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ($v -ne $env:KITE_VERSION) { throw "tauri.conf.json reads $v but the workflow packages $env:KITE_VERSION" }
+          $dir = "dist-zip/KITE-$v"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item src-tauri/target/release/kite.exe $dir
+          Get-ChildItem src-tauri/target/release -Filter *.dll -ErrorAction SilentlyContinue | Copy-Item -Destination $dir
+          Copy-Item ../README.md, ../LICENSE, ../COMPATIBILITY.md, ../CHANGELOG.md $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist-zip/KITE-$v-Windows-x64.zip" -Force
+          Get-ChildItem dist-zip/*.zip | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KITE-${{ env.KITE_VERSION }}-Windows-x64
+          path: kite/dist-zip/KITE-${{ env.KITE_VERSION }}-Windows-x64.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: kite-windows-x64

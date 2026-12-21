@@ -1,4 +1,4 @@
-# Building KITE 0.6.0
+# Building KITE 0.7.0
 
 Use Windows 10 or 11 x64, Node 22, Rust stable, Visual Studio C++ build tools and WebView2. Run these commands from the kite directory.
 
