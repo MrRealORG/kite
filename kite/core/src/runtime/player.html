@@ -1,478 +1,559 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>KITE Core</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      color: #17203c;
-      background: #f7f9ff;
-      font:
-        16px "Segoe UI",
-        system-ui,
-        sans-serif;
-    }
-    main {
-      height: 100dvh;
-      display: grid;
-      overflow: auto;
-    }
-    main > div {
-      min-height: 100dvh;
-    }
-    div {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      flex-direction: column;
-      padding: 12px;
-    }
-    main > div {
-      padding: clamp(12px, 7vw, 42px);
-    }
-    button,
-    input {
-      font: inherit;
-      padding: 15px 20px;
-      border-radius: 15px;
-      max-width: 100%;
-      border: 1px solid #16265714;
-    }
-    button {
-      font-weight: 600;
-      cursor: pointer;
-      color: white;
-      background: #2356ee;
-      box-shadow: 0 3px 10px #2859e91a;
-      width: min(100%, 380px);
-    }
-    button:hover {
-      filter: brightness(1.06);
-    }
-    button:active {
-      transform: scale(0.98);
-    }
-    button:disabled {
-      opacity: 0.5;
-    }
-    span {
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-      max-width: 100%;
-      text-align: center;
-      font-weight: 550;
-      letter-spacing: -0.03em;
-    }
-    canvas {
-      display: block;
-      touch-action: none;
-      max-width: 100vw;
-      max-height: 100dvh;
-      width: min(100vw, 63.15789dvh);
-      height: auto;
-      align-self: center;
-      justify-self: center;
-    }
-    main > div:has(canvas){padding:8px;color:white}
-    main > div canvas{max-height:calc(100dvh - 110px);width:auto;min-height:0}
-    main:has(canvas) {
-      background: #10192e;
-      overflow: hidden;
-    }
-    #notice {
-      position: fixed;
-      bottom: 13px;
-      left: 5%;
-      width: 90%;
-      padding: 14px 19px;
-      background: #1c253e;
-      color: #fff;
-      border-radius: 13px;
-      box-shadow: 0 5px 18px #11152f40;
-      font-size: 14px;
-      line-height: 1.55;
-      overflow-wrap: anywhere;
-    }
-    #notice[hidden] {
-      display: none;
-    }
-    #notice small {
-      display: block;
-      color: #b4c6f5;
-    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { color: #17203c; background: #f7f9ff; font: 16px "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+    #bar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; background: #1c253e; color: #fff; font-weight: 600; }
+    #bar[hidden] { display: none; }
+    #bar button { background: none; border: 0; color: #fff; font: inherit; font-size: 20px; width: 36px; height: 36px; border-radius: 10px; cursor: pointer; }
+    #bar button:hover { background: #ffffff1a; }
+    #bar span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #menu { position: fixed; top: 44px; right: 6px; background: #fff; border-radius: 10px; box-shadow: 0 6px 22px #11152f40; z-index: 20; min-width: 160px; }
+    #menu[hidden] { display: none; }
+    #menu button { display: block; width: 100%; text-align: left; padding: 11px 16px; background: none; border: 0; font: inherit; cursor: pointer; }
+    #menu button:hover { background: #eef2ff; }
+    main { position: relative; overflow: hidden; height: calc(100% - 44px); }
+    body.nobar main { height: 100%; }
+    .v { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex-shrink: 0; }
+    .v.row { flex-direction: row; }
+    .v.frame { display: grid; grid-template: 1fr / 1fr; }
+    .v.frame > * { grid-area: 1 / 1; }
+    .v.scroll { overflow: auto; }
+    .v.hscroll { overflow-x: auto; overflow-y: hidden; }
+    .txt { white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; }
+    .btn { cursor: pointer; user-select: none; }
+    .wbtn { min-height: 40px; padding: 8px 14px; border-radius: 6px; background: #e3e6ee; color: #17203c; font-weight: 600; justify-content: center; text-align: center; box-shadow: 0 1px 2px #0002; }
+    .wbtn:active { filter: brightness(0.92); }
+    input.edit, textarea.edit { font: inherit; padding: 8px; border: 0; border-bottom: 2px solid #2356ee; background: transparent; min-width: 40px; }
+    canvas.cv { display: block; touch-action: none; }
+    #notice { position: fixed; bottom: 13px; left: 5%; width: 90%; padding: 14px 19px; background: #1c253e; color: #fff; border-radius: 13px; box-shadow: 0 5px 18px #11152f40; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; z-index: 40; }
+    #notice[hidden] { display: none; }
+    #dialogs .shade { position: fixed; inset: 0; background: #0006; display: flex; align-items: center; justify-content: center; z-index: 30; }
+    #dialogs .box { background: #fff; border-radius: 12px; padding: 18px; width: min(92%, 400px); max-height: 85%; overflow: auto; box-shadow: 0 10px 30px #0004; }
+    #dialogs h3 { margin: 0 0 10px; font-size: 18px; }
+    #dialogs p { margin: 0 0 12px; white-space: pre-wrap; }
+    #dialogs .items button { display: block; width: 100%; text-align: left; padding: 10px 6px; border: 0; background: none; font: inherit; cursor: pointer; }
+    #dialogs .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+    #dialogs .acts button { border: 0; background: none; color: #2356ee; font: inherit; font-weight: 700; padding: 8px 10px; cursor: pointer; text-transform: uppercase; }
   </style>
+  <body class="nobar">
+  <header id="bar" hidden><button id="back" title="Back" aria-label="Back">←</button><span id="title"></span><button id="more" title="Menu" aria-label="Menu" hidden>⋮</button></header>
+  <nav id="menu" hidden></nav>
   <main></main>
+  <div id="dialogs"></div>
   <aside id="notice" hidden></aside>
   <script>
     "use strict";
-    const root = document.querySelector("main"),
-      note = document.querySelector("#notice");
-    const hex = (s) =>
-      Array.from(new TextEncoder().encode(s), (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join("");
-    let queue = Promise.resolve(),
-      count = 0,
-      scheduled = false,
-      failed = false,
-      context,
-      timer,
-      assign = false,
-      spot,
-      bindings = {},
-      prefs = "";
-    function notice(msg, time = 0) {
-      clearTimeout(timer);
-      note.textContent = msg;
-      note.hidden = false;
-      if (time) timer = setTimeout(() => (note.hidden = true), time);
-    }
-    function audio() {
-      try {
-        context ??= new AudioContext();
-        if (context.state === "suspended") context.resume().catch(() => {});
-      } catch {}
-    }
-    function beep() {
-      if (!context) return;
-      const t = context.currentTime,
-        o = context.createOscillator(),
-        g = context.createGain();
-      o.frequency.value = 740;
-      g.gain.setValueAtTime(0.06, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
-      o.connect(g);
-      g.connect(context.destination);
-      o.start();
-      o.stop(t + 0.09);
-    }
+    // KITE player for the general APK runtime. The Rust side keeps the Android view tree;
+    // this page draws it, reports each view's laid-out rectangle and forwards input.
+    const root = document.querySelector("main"), note = document.querySelector("#notice"), bar = document.querySelector("#bar"), menuBox = document.querySelector("#menu"), dlgBox = document.querySelector("#dialogs");
+    const hex = (s) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, "0")).join("");
+    const UNSET = 2147483647;
+    let queue = Promise.resolve(), pending = 0, failed = false, timer, frameTimer = 0, last = null, lastLayout = "", prefs = "", menuItems = [];
+    const canvases = new Map(), glState = new Map(), bmpCache = new Map(), imgCache = new Map();
+    function notice(msg, time = 0) { clearTimeout(timer); note.textContent = msg; note.hidden = false; if (time) timer = setTimeout(() => (note.hidden = true), time); }
     function send(path) {
-      if (count > 24 || failed) return;
-      count++;
-      queue = queue
-        .then(async () => {
-          if (failed) return;
-          const reply = await fetch("/event/" + path, { cache: "no-store" });
-          if (!reply.ok) throw Error("The app did not reply.");
-          const state = await reply.json();
-          if (
-            [
-              "Network request blocked",
-              "HTTPS request failed",
-              "System curl unavailable",
-            ].includes(state.error)
-          ) {
-            notice(state.error, 2500);
-            return;
-          }
-          if (state.error) throw Error(state.error);
-          if (state.toast) notice(state.toast, 2200);
-          if (state.beep) beep();
-          const saved = JSON.stringify(state.prefs);
-          if (prefs !== saved) {
-            prefs = saved;
-            try {
-              localStorage.setItem("appState", prefs);
-            } catch {}
-          }
-          if (!path.startsWith("edit/")) render(state);
-          if (state.frame && !scheduled) {
-            scheduled = true;
-            requestAnimationFrame(() => {
-              scheduled = false;
-              if (!count) send("frame");
-            });
-          }
-        })
-        .catch((e) => {
-          failed = true;
-          notice("KITE Core · " + e.message);
-        })
-        .finally(() => count--);
+      if (failed || pending > 24) return Promise.resolve();
+      pending++;
+      queue = queue.then(async () => {
+        if (failed) return;
+        const reply = await fetch("/event/" + path, { cache: "no-store" });
+        if (!reply.ok) throw Error("The app did not reply.");
+        const state = await reply.json();
+        if (["Network request blocked", "HTTPS request failed", "System curl unavailable"].includes(state.error)) { notice(state.error, 2500); return; }
+        if (state.error) throw Error(state.error);
+        if (state.closed) { root.replaceChildren(); notice(state.toast || "The app closed."); failed = true; return; }
+        if (state.toast) notice(state.toast, 2200);
+        if (state.save) { const s = JSON.stringify(state.save); if (s !== prefs) { prefs = s; try { localStorage.setItem("appState", s); } catch {} } }
+        if (state.url) notice("The app asked to open " + state.url, 3000);
+        last = state;
+        render(state);
+        schedule(state);
+      }).catch((e) => { failed = true; notice("KITE Core · " + e.message); }).finally(() => pending--);
+      return queue;
     }
-    const tap = (x, y) => {
-      send("touch/0/" + x + "/" + y);
-      send("touch/1/" + x + "/" + y);
-    };
-    function canvasView() {
-      const c = document.createElement("canvas");
-      c.width = 480;
-      c.height = 760;
-      function pos(e) {
-        const r = c.getBoundingClientRect();
-        return [
-          Math.round(((e.clientX - r.left) * 480) / r.width),
-          Math.round(((e.clientY - r.top) * 760) / r.height),
-        ];
-      }
-      c.onpointerdown = (e) => {
-        audio();
-        const xy = pos(e);
-        if (assign) {
-          spot = xy;
-          notice("Press a letter or number to bind this point. Esc cancels.");
-          return;
-        }
-        c.setPointerCapture(e.pointerId);
-        send("touch/0/" + xy.join("/"));
-      };
-      c.onpointermove = (e) => {
-        if (!assign && e.buttons && count < 2)
-          send("touch/2/" + pos(e).join("/"));
-      };
-      c.onpointerup = (e) => {
-        if (!assign) send("touch/1/" + pos(e).join("/"));
-      };
-      return c;
+    function schedule(state) {
+      clearTimeout(frameTimer);
+      const wait = state.frame ? 16 : state.wake != null ? Math.min(Math.max(state.wake, 8), 1000) : 0;
+      if (wait) frameTimer = setTimeout(() => { if (!pending) send("frame"); else schedule(state); }, wait);
     }
-    function mesh(c, [, clear, points, depth]) {
-      const gl = c.getContext("webgl", {
-        preserveDrawingBuffer: true,
-        alpha: false,
-      });
-      if (!gl) {
-        c.dataset.backend = "canvas";
-        const ctx = c.getContext("2d");
-        const color = (rgba) =>
-          "rgba(" +
-          rgba
-            .slice(0, 3)
-            .map((v) => Math.round(v * 255))
-            .join(",") +
-          "," +
-          rgba[3] +
-          ")";
-        ctx.fillStyle = color(clear);
-        ctx.fillRect(0, 0, c.width, c.height);
-        const faces = [];
-        for (let i = 0; i + 2 < points.length; i += 3) {
-          const tri = points.slice(i, i + 3);
-          if (tri.every(([x, y, z, w]) => w > 0.001 && Math.abs(z) <= w))
-            faces.push({ tri, z: tri.reduce((s, [, , z, w]) => s + z / w, 0) });
-        }
-        if (depth) faces.sort((a, b) => b.z - a.z);
-        for (const { tri } of faces) {
-          ctx.beginPath();
-          for (const [x, y, , w] of tri)
-            ctx.lineTo((1 + x / w) * 240, (1 - y / w) * 380);
-          ctx.closePath();
-          ctx.fillStyle = color(tri[0].slice(4));
-          ctx.fill();
-        }
-        return;
-      }
-      if (!c.dataset.backend) {
-        const program = gl.createProgram();
-        function attach(type, src) {
-          const s = gl.createShader(type);
-          gl.shaderSource(s, src);
-          gl.compileShader(s);
-          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
-            throw Error("3D shader compilation failed");
-          gl.attachShader(program, s);
-          gl.deleteShader(s);
-        }
-        attach(
-          gl.VERTEX_SHADER,
-          "attribute vec4 pos,tint;varying lowp vec4 v;void main(){gl_Position=pos;v=tint;}",
-        );
-        attach(
-          gl.FRAGMENT_SHADER,
-          "varying lowp vec4 v;void main(){gl_FragColor=v;}",
-        );
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-          throw Error("3D pipeline unavailable");
-        gl.useProgram(program);
-        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-        for (const [i, name] of ["pos", "tint"].entries()) {
-          const loc = gl.getAttribLocation(program, name);
-          gl.enableVertexAttribArray(loc);
-          gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 32, 16 * i);
-        }
-        c.dataset.backend = "webgl";
-        c.addEventListener("webglcontextlost", (e) => e.preventDefault());
-        c.addEventListener(
-          "webglcontextrestored",
-          () => delete c.dataset.backend,
-        );
-      }
-      gl.clearColor(...clear);
-      if (depth) gl.enable(gl.DEPTH_TEST);
-      else gl.disable(gl.DEPTH_TEST);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        new Float32Array(points.flat()),
-        gl.STREAM_DRAW,
-      );
-      gl.drawArrays(gl.TRIANGLES, 0, points.length);
+    const short = (t) => (t || "").replace(/^L/, "").replace(/;$/, "").split("/").pop();
+    const px = (n) => n + "px";
+    function size(node, v, parentRow) {
+      // A plain View measures wrap_content as all the space it is offered (View.getDefaultSize).
+      const fill = (n) => (n === -2 || n === UNSET ? -1 : n);
+      const lw = v.cv || v.gl ? fill(v.lw) : v.lw, lh = v.cv || v.gl ? fill(v.lh) : v.lh;
+      if (v.wt > 0 && ((parentRow && lw === 0) || (!parentRow && lh === 0))) { node.style.flex = v.wt + " 1 0"; }
+      else if (v.wt > 0) node.style.flexGrow = v.wt;
+      if (lw === -1) { node.style.alignSelf = "stretch"; if (parentRow) node.style.flexGrow ||= 1; else node.style.width = "auto"; }
+      else if (lw > 0 && lw !== UNSET) node.style.width = px(lw);
+      if (lh === -1) { node.style.alignSelf = parentRow ? "stretch" : node.style.alignSelf; if (!parentRow) node.style.flexGrow ||= 1; else node.style.height = "auto"; }
+      else if (lh > 0 && lh !== UNSET) node.style.height = px(lh);
     }
-    function paint(c, ops) {
-      if (ops[0]?.[0] === "mesh") return mesh(c, ops[0]);
-      const ctx = c.getContext("2d");
-      ctx.clearRect(0,0,c.width,c.height);
-      for (const [name, color, [a, b, d, e], text, size] of ops) {
-        if (name==="path"){
-          ctx.beginPath();ctx.strokeStyle=color;ctx.lineCap="round";ctx.lineJoin="round";ctx.lineWidth=Math.max(1,Math.min(size,200));
-          for (const [op,...p] of text){
-            if(op==="moveTo")ctx.moveTo(...p);
-            if(op==="lineTo")ctx.lineTo(...p);
-            if(op==="quadTo")ctx.quadraticCurveTo(...p);
-          }
-          ctx.stroke();continue;
-        }
-        ctx.fillStyle = color;
-        ctx.strokeStyle = color;
-        if (name === "drawColor") ctx.fillRect(0, 0, 480, 760);
-        if (name === "drawRect") ctx.fillRect(a, b, d - a, e - b);
-        if (name === "drawLine") {
-          ctx.beginPath();
-          ctx.moveTo(a, b);
-          ctx.lineTo(d, e);
-          ctx.stroke();
-        }
-        if (name === "drawCircle") {
-          ctx.beginPath();
-          ctx.arc(a, b, Math.max(0, d), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        if (name === "drawText") {
-          ctx.font =
-            Math.max(8, Math.min(144, size || 16)) + 'px "Segoe UI",system-ui';
-          ctx.fillText(text, b, d);
-        }
+    function gravity(node, g, row) {
+      if (!g) return;
+      const h = g & 7, vv = g & 0x70;
+      const hj = h === 1 ? "center" : h === 5 ? "flex-end" : null, vj = vv === 0x10 ? "center" : vv === 0x50 ? "flex-end" : null;
+      if (row) { if (hj) node.style.justifyContent = hj; if (vj) node.style.alignItems = vj; }
+      else { if (vj) node.style.justifyContent = vj; if (hj) node.style.alignItems = hj; }
+      if (h === 1) node.style.textAlign = "center"; else if (h === 5) node.style.textAlign = "right";
+    }
+    function layoutGravity(node, lg, parentKind) {
+      if (!lg) return;
+      const h = lg & 7, vv = lg & 0x70;
+      if (parentKind === "frame") {
+        if (h === 1) node.style.justifySelf = "center"; else if (h === 5) node.style.justifySelf = "end"; else if (h === 3) node.style.justifySelf = "start";
+        if (vv === 0x10) node.style.alignSelf = "center"; else if (vv === 0x50) node.style.alignSelf = "end"; else if (vv === 0x30) node.style.alignSelf = "start";
+      } else if (parentKind === "col") { if (h === 1) node.style.alignSelf = "center"; else if (h === 5) node.style.alignSelf = "flex-end"; }
+      else if (parentKind === "row") { if (vv === 0x10) node.style.alignSelf = "center"; else if (vv === 0x50) node.style.alignSelf = "flex-end"; }
+    }
+    function relative(node, v, siblings) {
+      // RelativeLayout rules: 9 alignParentLeft, 10 top, 11 right, 12 bottom, 13 centerInParent, 14 centerHorizontal, 15 centerVertical
+      for (const [rule, anchor] of v.rl || []) {
+        if (rule === 11 || rule === 21) node.style.alignSelf = "flex-end";
+        if (rule === 13 || rule === 14) node.style.alignSelf = "center";
+        if (rule === 12 || rule === 13 || rule === 15) { node.style.marginTop = "auto"; if (rule !== 12) node.style.marginBottom = "auto"; }
       }
+    }
+    function relOrder(kids, table) {
+      // order RelativeLayout children so that "below" (3) anchors come first and "above" (2) anchors after
+      const ids = new Map(kids.map((k) => [k, table.get(k)]));
+      const byRes = new Map();
+      for (const k of kids) { const v = ids.get(k); if (v && v.id) byRes.set(v.id, k); }
+      const score = new Map(kids.map((k, i) => [k, i]));
+      for (let pass = 0; pass < 4; pass++) for (const k of kids) {
+        const v = ids.get(k); if (!v) continue;
+        for (const [rule, anchor] of v.rl || []) {
+          const a = byRes.get(anchor); if (a == null) continue;
+          if (rule === 3 && score.get(k) <= score.get(a)) score.set(k, score.get(a) + 0.5);
+          if (rule === 2 && score.get(k) >= score.get(a)) score.set(k, score.get(a) - 0.5);
+        }
+        if ((v.rl || []).some(([r]) => r === 12)) score.set(k, score.get(k) + 1000);
+      }
+      return [...kids].sort((a, b) => score.get(a) - score.get(b));
+    }
+    function image(src) {
+      if (!src) return "";
+      if (src.startsWith("/res/") || src.startsWith("/bmp/")) return src;
+      return "";
+    }
+    function box(node, v) {
+      if (v.m) { node.style.marginLeft = px(v.m[0]); node.style.marginTop ||= px(v.m[1]); node.style.marginRight = px(v.m[2]); node.style.marginBottom ||= px(v.m[3]); }
+      if (v.pd) node.style.padding = v.pd.map(px).slice(1, 2).concat([px(v.pd[2]), px(v.pd[3]), px(v.pd[0])]).join(" ");
+      if (v.bg) node.style.backgroundColor = v.bg;
+      const bi = image(v.bi); if (bi) { node.style.backgroundImage = "url('" + bi + "')"; node.style.backgroundSize = "100% 100%"; }
+      if (v.rd) node.style.borderRadius = px(v.rd);
+      if (v.al != null) node.style.opacity = v.al;
+      if (v.el) node.style.boxShadow = "0 " + px(Math.min(v.el, 24) / 2) + " " + px(Math.min(v.el, 24)) + " #0003";
+      if (v.tf) { const [tx, ty, rot, sx, sy] = v.tf; node.style.transform = `translate(${tx}px,${ty}px) rotate(${rot}deg) scale(${sx},${sy})`; }
+      if (v.v === 4) node.style.visibility = "hidden";
+    }
+    function text(node, v) {
+      if (v.fg) node.style.color = v.fg;
+      if (v.sz > 0) node.style.fontSize = px(Math.min(v.sz, 200));
+      if (v.b) node.style.fontWeight = "700";
+      if (v.it) node.style.fontStyle = "italic";
+      if (v.ta === 4) node.style.textAlign = "center"; else if (v.ta === 3 || v.ta === 6) node.style.textAlign = "right";
+      if (v.ln === 1) { node.style.whiteSpace = "nowrap"; node.style.overflow = "hidden"; node.style.textOverflow = "ellipsis"; }
+    }
+    function pointer(node, key, fixedSize) {
+      let down = false;
+      const pos = (e) => { const r = node.getBoundingClientRect(); return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)]; };
+      node.addEventListener("pointerdown", (e) => { down = true; node.setPointerCapture?.(e.pointerId); send("touch/" + key + "/0/" + pos(e).join("/") + "/0"); });
+      node.addEventListener("pointermove", (e) => { if (down && pending < 2) send("touch/" + key + "/2/" + pos(e).join("/") + "/0"); });
+      const up = (e) => { if (!down) return; down = false; send("touch/" + key + "/1/" + pos(e).join("/") + "/0"); };
+      node.addEventListener("pointerup", up);
+      node.addEventListener("pointercancel", (e) => { if (down) { down = false; send("touch/" + key + "/3/" + pos(e).join("/") + "/0"); } });
+    }
+    function clickable(node, v) {
+      node.classList.add("btn");
+      node.tabIndex = 0;
+      node.setAttribute("role", "button");
+      node.addEventListener("click", (e) => { if (e.defaultPrevented) return; e.stopPropagation(); send("click/" + v.k); });
+      node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); send("click/" + v.k); } });
+      if (v.lng) node.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); send("longclick/" + v.k); });
     }
     function render(state) {
-      const table = new Map(state.views.map((v) => [v.key, v])),
-        seen = new Set();
-      const prev = root.querySelector("canvas");
-      if (prev && table.get(state.root)?.kind === "Canvas") {
-        paint(prev, state.draw);
-        return;
-      }
-      function make(key, depth = 0) {
-        if (seen.has(key) || depth > 64)
-          throw Error("Invalid layout hierarchy");
-        seen.add(key);
+      document.title = state.title || "KITE";
+      document.querySelector("#title").textContent = state.title || "";
+      bar.hidden = !state.bar && !(state.depth > 1);
+      document.body.classList.toggle("nobar", bar.hidden);
+      menuItems = state.mi || [];
+      document.querySelector("#more").hidden = !menuItems.length;
+      const table = new Map(state.views.map((v) => [v.k, v]));
+      const seen = new Set();
+      const active = document.activeElement?.dataset?.key, selStart = document.activeElement?.selectionStart;
+      const scrolls = new Map([...root.querySelectorAll("[data-key]")].filter((n) => n.scrollTop || n.scrollLeft).map((n) => [n.dataset.key, [n.scrollLeft, n.scrollTop]]));
+      const liveCanvas = new Set();
+      function make(key, parentKind, depth) {
         const v = table.get(key);
-        if (!v || v.hidden) return document.createComment("hidden");
-        if (v.kind === "Canvas") {
-          const c = canvasView();
-          if(/^#[a-f0-9]{6}$/i.test(v.bg))c.style.backgroundColor=v.bg;paint(c, state.draw);
-          return c;
-        }
-        if(v.kind==="SeekBar"){
-          const input=document.createElement("input");input.type="range";input.value=v.label||0;
-          input.setAttribute("aria-label","Progress");input.onchange=()=>send("progress/"+key+"/"+input.value);return input;
-        }
-        const button = v.kind === "Button" || v.listener || v.handler;
-        const node = document.createElement(
-          button
-            ? "button"
-            : v.kind === "EditText"
-              ? "input"
-              : v.kind === "TextView"
-                ? "span"
-                : "div",
-        );
-        node.dataset.key = String(v.key);
-        if (button) {
-          node.onclick = () => {
-            audio();
-            send("click/" + key);
-          };
-          node.disabled = v.disabled;
-        }
-        if (node.tagName === "INPUT") {
-          node.value = v.label;
-          node.maxLength = 256;
+        if (!v || seen.has(key) || depth > 80) return document.createComment("missing");
+        seen.add(key);
+        if (v.v === 8) return document.createComment("gone");
+        const kind = short(v.t);
+        let node;
+        const kids = (v.c || []).concat(v.li || []);
+        if (v.cv || v.gl) {
+          node = document.createElement("div");
+          node.className = "v";
+          let c = canvases.get(key);
+          if (!c) { c = document.createElement("canvas"); c.className = "cv"; canvases.set(key, c); if (v.tch || v.gl || v.cv) pointer(c, key); }
+          liveCanvas.add(key);
+          c.style.position = "absolute"; c.style.inset = "0";
+          node.append(c);
+          if (v.cv) node.dataset.draw = "1";
+          for (const k of kids) { const n = make(k, "frame", depth + 1); node.append(n); }
+          if (kids.length) node.classList.add("frame");
+        } else if (kind === "EditText" || kind === "AutoCompleteTextView" || kind === "TextInputEditText" || kind === "AppCompatEditText") {
+          node = document.createElement(v.ln === 1 || !v.ln ? "input" : "textarea");
+          node.className = "edit";
+          node.value = v.x || ""; node.placeholder = v.h || "";
+          if (v.in && (v.in & 0xf) === 2) node.inputMode = "decimal";
+          if (v.in && (v.in & 0xff0) === 0x80) node.type = "password";
           node.oninput = () => send("edit/" + key + "/" + hex(node.value));
-        } else node.textContent = v.label;
-        if (/^#[0-9a-f]{6}$/i.test(v.bg)) node.style.backgroundColor = v.bg;
-        if (/^#[0-9a-f]{6}$/i.test(v.fg)) node.style.color = v.fg;
-        if (v.size > 0) node.style.fontSize = Math.min(v.size, 144) + "px";
-        if (v.row) node.style.flexDirection = "row";
-        for (const child of v.children) node.append(make(child, depth + 1));
+          node.onkeydown = (e) => { if (e.key === "Enter" && node.tagName === "INPUT") { e.preventDefault(); send("enter/" + key); } };
+          node.onfocus = () => send("focus/" + key);
+          text(node, v);
+        } else if (/CheckBox|Switch|RadioButton|ToggleButton/.test(kind)) {
+          node = document.createElement("label");
+          node.className = "v row txt";
+          node.style.alignItems = "center"; node.style.gap = "8px"; node.style.cursor = "pointer";
+          const input = document.createElement("input");
+          input.type = kind.includes("Radio") ? "radio" : "checkbox";
+          input.checked = !!v.ck; input.disabled = !!v.dis;
+          input.onchange = () => send("check/" + key + "/" + (input.checked ? 1 : 0));
+          const span = document.createElement("span"); span.textContent = v.x || "";
+          node.append(input, span); text(node, v);
+        } else if (kind === "SeekBar" || kind === "AppCompatSeekBar") {
+          node = document.createElement("input"); node.type = "range"; node.max = v.mx || 100; node.value = v.p || 0;
+          node.oninput = () => send("progress/" + key + "/" + node.value);
+        } else if (kind === "ProgressBar" || kind === "RatingBar") {
+          node = document.createElement("progress"); if (v.mx) { node.max = v.mx; node.value = v.p || 0; }
+        } else if (kind === "Spinner" || kind === "AppCompatSpinner") {
+          node = document.createElement("select");
+          for (const [i, e] of (v.en || []).entries()) { const o = document.createElement("option"); o.value = i; o.textContent = e; node.append(o); }
+          node.value = v.sel || 0;
+          node.onchange = () => send("select/" + key + "/" + node.value);
+        } else if (/ImageView|ImageButton|FloatingActionButton/.test(kind)) {
+          node = document.createElement("div"); node.className = "v";
+          const src = image(v.img);
+          if (src) { const im = document.createElement("img"); im.src = src; im.alt = ""; im.draggable = false; im.style.maxWidth = "100%"; im.style.maxHeight = "100%"; im.style.objectFit = "contain"; node.append(im); node.style.alignItems = "center"; node.style.justifyContent = "center"; }
+          if (kind.includes("Button") && !v.bg && !v.bi) node.classList.add("wbtn");
+        } else if (kind === "WebView") {
+          node = document.createElement("div"); node.className = "v txt"; node.style.padding = "12px"; node.style.color = "#5b6380";
+          node.textContent = "This screen uses a WebView, which the KITE player does not display yet.";
+        } else if (/Button|TextView|Chip|CheckedTextView|Clock|Chronometer/.test(kind) && !kids.length) {
+          node = document.createElement("div");
+          node.className = "v txt";
+          node.textContent = v.x || v.h || "";
+          if (!v.x && v.h) node.style.opacity = 0.55;
+          if (/Button/.test(kind) && !v.bg && !v.bi) node.classList.add("wbtn");
+          text(node, v);
+          gravity(node, v.g, false);
+          if (v.img) { const src = image(v.img); if (src) { const im = document.createElement("img"); im.src = src; im.alt = ""; im.style.maxHeight = "48px"; im.style.alignSelf = "center"; node.prepend(im); } }
+        } else {
+          node = document.createElement("div");
+          node.className = "v";
+          let childKind = "frame";
+          if (/LinearLayout|RadioGroup|TableLayout|TableRow|NumberPicker|ActionMenuView|Toolbar|SearchView|TextInputLayout/.test(kind) || kind === "ListView" || kind === "GridView" || kind === "RecyclerView" || kind === "ScrollView" || kind === "NestedScrollView" || kind === "HorizontalScrollView" || kind === "ViewPager" || kind === "RelativeLayout" || kind === "GridLayout") childKind = v.row || kind === "TableRow" || kind === "HorizontalScrollView" ? "row" : "col";
+          if (kind === "GridLayout") { node.style.flexWrap = "wrap"; childKind = "row"; }
+          if (kind === "GridView") { node.style.flexWrap = "wrap"; childKind = "row"; }
+          if (childKind === "row") node.classList.add("row");
+          if (childKind === "frame") node.classList.add("frame");
+          if (/ScrollView|ListView|RecyclerView|GridView/.test(kind)) { node.classList.add(kind === "HorizontalScrollView" ? "hscroll" : "scroll"); node.onscroll = () => send("scroll/" + key + "/" + Math.round(node.scrollTop)); }
+          if (key === state.root) { node.style.width = "100%"; node.style.height = "100%"; }
+          gravity(node, v.g, childKind === "row");
+          let order = kids;
+          if (kind === "RelativeLayout") order = relOrder(kids, table);
+          for (const k of order) {
+            const child = make(k, childKind, depth + 1);
+            if (child.nodeType === 1) {
+              const cv = table.get(k);
+              if (cv) { size(child, cv, childKind === "row"); layoutGravity(child, cv.lg, childKind); if (kind === "RelativeLayout") relative(child, cv); if (cv.abs && node !== null) { node.style.position = "relative"; child.style.position = "absolute"; child.style.left = px(cv.abs[0]); child.style.top = px(cv.abs[1]); child.style.width = px(Math.max(cv.abs[2], 0)); child.style.height = px(Math.max(cv.abs[3], 0)); child.style.margin = "0"; } }
+            }
+            node.append(child);
+          }
+          if (v.x && !kids.length) { node.classList.add("txt"); node.textContent = v.x; text(node, v); }
+        }
+        node.dataset.key = String(key);
+        box(node, v);
+        if (v.clk && !["INPUT", "SELECT", "TEXTAREA", "LABEL"].includes(node.tagName)) clickable(node, v);
+        else if (v.lng) node.addEventListener("contextmenu", (e) => { e.preventDefault(); send("longclick/" + key); });
+        if (v.dis) { node.style.opacity = 0.5; node.style.pointerEvents = "none"; }
+        if (v.tch && !v.cv && !v.gl && !v.clk) pointer(node, key);
+        if (v.st != null) requestAnimationFrame(() => { node.scrollTop = v.st; });
         return node;
       }
-      const active = document.activeElement?.dataset?.key;
-      root.replaceChildren(make(state.root));
-      if (active) root.querySelector('[data-key="' + active + '"]')?.focus();
+      const tree = make(state.root, "frame", 0);
+      tree.style.width = "100%"; tree.style.height = "100%";
+      root.replaceChildren(tree);
+      for (const k of canvases.keys()) if (!liveCanvas.has(k)) { canvases.delete(k); glState.delete(k); }
+      for (const [k, [l, t]] of scrolls) { const n = root.querySelector('[data-key="' + k + '"]'); if (n) { n.scrollLeft = l; n.scrollTop = t; } }
+      if (active) { const n = root.querySelector('[data-key="' + active + '"]'); if (n) { n.focus(); if (selStart != null && n.setSelectionRange) try { n.setSelectionRange(selStart, selStart); } catch {} } }
+      // size canvases to their boxes, then draw
+      for (const v of state.views) {
+        const c = canvases.get(v.k); if (!c) continue;
+        const r = c.parentElement.getBoundingClientRect();
+        const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; glState.delete(v.k); }
+        if (v.cv && v.d) paint(c, v.d);
+      }
+      for (const out of state.gl || []) { const c = canvases.get(out.view); if (c) replayGL(c, out.view, out.cmds); }
+      dialogs(state.dialogs || []);
+      report();
     }
-    const keys = {
-      ArrowLeft: 21,
-      ArrowRight: 22,
-      ArrowUp: 19,
-      ArrowDown: 20,
-      a: 21,
-      d: 22,
-      w: 19,
-      s: 20,
-      " ": 62,
-      Enter: 66,
-    };
-    window.onkeydown = (e) => {
-      if (e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey)
-        return;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (k === "F2" && root.querySelector("canvas")) {
-        e.preventDefault();
-        assign = true;
-        spot = null;
-        notice(
-          "Click a position to bind a key. Delete clears all mappings. Esc cancels.",
-        );
-        return;
+    function report() {
+      const base = root.getBoundingClientRect();
+      const list = [];
+      for (const n of root.querySelectorAll("[data-key]")) {
+        const r = n.getBoundingClientRect();
+        list.push([+n.dataset.key, Math.round(r.left - base.left), Math.round(r.top - base.top), Math.round(r.width), Math.round(r.height)]);
       }
-      if (assign) {
-        e.preventDefault();
-        if (k === "Escape") {
-          assign = false;
-          note.hidden = true;
-          return;
+      const s = JSON.stringify(list);
+      if (s !== lastLayout) { lastLayout = s; send("layout/" + hex(s)); }
+    }
+    function dialogs(list) {
+      dlgBox.replaceChildren();
+      list.forEach((d, di) => {
+        const shade = document.createElement("div"); shade.className = "shade";
+        const b = document.createElement("div"); b.className = "box";
+        if (d.t) { const h = document.createElement("h3"); h.textContent = d.t; b.append(h); }
+        if (d.m) { const p = document.createElement("p"); p.textContent = d.m; b.append(p); }
+        if (d.i && d.i.length) { const items = document.createElement("div"); items.className = "items"; d.i.forEach((t, ii) => { const it = document.createElement("button"); it.textContent = (d.ck && d.ck.length ? (d.ck[ii] ? "☑ " : "☐ ") : d.s === ii ? "◉ " : "") + t; it.onclick = () => send("dialogitem/" + di + "/" + ii); items.append(it); }); b.append(items); }
+        const acts = document.createElement("div"); acts.className = "acts";
+        (d.b || []).forEach((t, bi) => { if (!t) return; const btn = document.createElement("button"); btn.textContent = t; btn.onclick = () => send("dialog/" + di + "/" + bi); acts.prepend(btn); });
+        b.append(acts); shade.append(b);
+        shade.onclick = (e) => { if (e.target === shade && d.c !== false) send("dialogcancel"); };
+        dlgBox.append(shade);
+      });
+    }
+    // ---------- Canvas drawing ----------
+    function setPaint(ctx, p) {
+      if (!p) return;
+      ctx.fillStyle = ctx.strokeStyle = p.c || "#000000ff";
+      ctx.lineWidth = Math.max(p.w || 1, 0.5);
+      ctx.lineCap = ["butt", "round", "square"][p.cap || 0];
+      ctx.lineJoin = ["miter", "round", "bevel"][p.j || 0];
+      ctx.font = (p.b ? "700 " : "") + Math.max(1, p.t || 14) + 'px ' + (p.f ? '"' + p.f + '",' : "") + '"Segoe UI",system-ui,sans-serif';
+      ctx.textAlign = ["left", "center", "right"][p.a || 0];
+      if (p.sh && p.sh.type === "linear" && p.sh.colors) {
+        try { const g = ctx.createLinearGradient(p.sh.x0, p.sh.y0, p.sh.x1, p.sh.y1); p.sh.colors.forEach((c, i) => g.addColorStop(p.sh.pos ? p.sh.pos[i] : i / Math.max(1, p.sh.colors.length - 1), c)); ctx.fillStyle = ctx.strokeStyle = g; } catch {}
+      }
+    }
+    function fillOrStroke(ctx, p) {
+      const s = p ? p.s || 0 : 0;
+      if (s === 0 || s === 2) ctx.fill();
+      if (s === 1 || s === 2) ctx.stroke();
+    }
+    function tracePath(ctx, cmds) {
+      for (const [op, ...a] of cmds || []) {
+        if (op === "M") ctx.moveTo(a[0], a[1]);
+        else if (op === "L") ctx.lineTo(a[0], a[1]);
+        else if (op === "Q") ctx.quadraticCurveTo(...a);
+        else if (op === "C") ctx.bezierCurveTo(...a);
+        else if (op === "Z") ctx.closePath();
+        else if (op === "R") ctx.rect(a[0], a[1], a[2] - a[0], a[3] - a[1]);
+        else if (op === "O") ctx.ellipse((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, Math.abs(a[2] - a[0]) / 2, Math.abs(a[3] - a[1]) / 2, 0, 0, Math.PI * 2);
+        else if (op === "RR") ctx.roundRect?.(a[0], a[1], a[2] - a[0], a[3] - a[1], a[4] || 0);
+        else if (op === "A") { const [l, t, r, b, start, sweep] = a; ctx.ellipse((l + r) / 2, (t + b) / 2, Math.abs(r - l) / 2, Math.abs(b - t) / 2, 0, (start * Math.PI) / 180, ((start + sweep) * Math.PI) / 180, sweep < 0); }
+      }
+    }
+    function imageFor(b, redraw) {
+      if (!b) return null;
+      if (typeof b === "string") b = { src: b };
+      const src = b.src || "";
+      if (src.startsWith("bmp:")) {
+        const id = src.slice(4);
+        let entry = bmpCache.get(id);
+        if (!entry) { entry = { c: document.createElement("canvas"), ver: -1 }; bmpCache.set(id, entry); }
+        if (b.ops && entry.ver !== b.ver) {
+          entry.c.width = Math.max(1, b.w || 1); entry.c.height = Math.max(1, b.h || 1);
+          const ctx = entry.c.getContext("2d");
+          ctx.clearRect(0, 0, entry.c.width, entry.c.height);
+          const draw = () => { if (b.base) { const im = imageFor({ src: b.base }, redraw); if (im && im.complete !== false) ctx.drawImage(im, 0, 0, entry.c.width, entry.c.height); } run(ctx, b.ops, redraw); };
+          draw(); entry.ver = b.ver;
         }
-        if (k === "Delete") {
-          bindings = {};
-          notice("Mappings cleared.", 1400);
-        } else if (spot && /^[a-z0-9]$/.test(k)) {
-          bindings[k] = spot;
-          notice(k.toUpperCase() + " mapped to tap. F2 to edit.", 1600);
-        } else return;
-        assign = false;
+        return entry.c;
+      }
+      const url = image(src); if (!url) return null;
+      let im = imgCache.get(url);
+      if (!im) { im = new Image(); im.src = url; imgCache.set(url, im); im.onload = () => redraw && redraw(); }
+      return im.complete && im.naturalWidth ? im : null;
+    }
+    function run(ctx, ops, redraw) {
+      for (const op of ops || []) {
+        const [name, ...a] = op;
         try {
-          localStorage.setItem("keys", JSON.stringify(bindings));
+          switch (name) {
+            case "save": ctx.save(); break;
+            case "restore": ctx.restore(); break;
+            case "alpha": ctx.globalAlpha *= a[0]; break;
+            case "tr": ctx.translate(a[0], a[1]); break;
+            case "sc": ctx.translate(a[2] || 0, a[3] || 0); ctx.scale(a[0], a[1]); ctx.translate(-(a[2] || 0), -(a[3] || 0)); break;
+            case "rot": ctx.translate(a[1] || 0, a[2] || 0); ctx.rotate((a[0] * Math.PI) / 180); ctx.translate(-(a[1] || 0), -(a[2] || 0)); break;
+            case "mat": ctx.transform(...a); break;
+            case "setmat": ctx.setTransform(...a); break;
+            case "clip": ctx.beginPath(); ctx.rect(a[0], a[1], a[2] - a[0], a[3] - a[1]); ctx.clip(); break;
+            case "clipp": ctx.beginPath(); tracePath(ctx, a[0]); ctx.clip(); break;
+            case "color": ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); if (a[1] === "CLEAR") ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); else { ctx.fillStyle = a[0]; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); } ctx.restore(); break;
+            case "paint": ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); setPaint(ctx, a[0]); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); break;
+            case "rect": setPaint(ctx, a[4]); ctx.beginPath(); ctx.rect(a[0], a[1], a[2] - a[0], a[3] - a[1]); fillOrStroke(ctx, a[4]); break;
+            case "rrect": setPaint(ctx, a[6]); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(a[0], a[1], a[2] - a[0], a[3] - a[1], Math.max(0, Math.min(a[4], Math.abs(a[2] - a[0]) / 2, Math.abs(a[3] - a[1]) / 2))) : ctx.rect(a[0], a[1], a[2] - a[0], a[3] - a[1]); fillOrStroke(ctx, a[6]); break;
+            case "oval": setPaint(ctx, a[4]); ctx.beginPath(); ctx.ellipse((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, Math.abs(a[2] - a[0]) / 2, Math.abs(a[3] - a[1]) / 2, 0, 0, Math.PI * 2); fillOrStroke(ctx, a[4]); break;
+            case "circle": setPaint(ctx, a[3]); ctx.beginPath(); ctx.arc(a[0], a[1], Math.max(0, a[2]), 0, Math.PI * 2); fillOrStroke(ctx, a[3]); break;
+            case "arc": { const [l, t, r, b, st, sw, center, p] = a; setPaint(ctx, p); ctx.beginPath(); const cx = (l + r) / 2, cy = (t + b) / 2; if (center) ctx.moveTo(cx, cy); ctx.ellipse(cx, cy, Math.abs(r - l) / 2, Math.abs(b - t) / 2, 0, (st * Math.PI) / 180, ((st + sw) * Math.PI) / 180, sw < 0); if (center) ctx.closePath(); fillOrStroke(ctx, p); break; }
+            case "line": setPaint(ctx, a[4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[2], a[3]); ctx.stroke(); break;
+            case "lines": setPaint(ctx, a[1]); ctx.beginPath(); for (let i = 0; i + 3 < a[0].length; i += 4) { ctx.moveTo(a[0][i], a[0][i + 1]); ctx.lineTo(a[0][i + 2], a[0][i + 3]); } ctx.stroke(); break;
+            case "points": { setPaint(ctx, a[1]); const w = Math.max((a[1] && a[1].w) || 1, 1); for (let i = 0; i + 1 < a[0].length; i += 2) ctx.fillRect(a[0][i] - w / 2, a[0][i + 1] - w / 2, w, w); break; }
+            case "path": setPaint(ctx, a[1]); ctx.beginPath(); tracePath(ctx, a[0]); { const s = (a[1] && a[1].s) || 0; if (s === 0 || s === 2) ctx.fill(a[2] ? "evenodd" : "nonzero"); if (s === 1 || s === 2) ctx.stroke(); } break;
+            case "text": setPaint(ctx, a[3]); if ((a[3] && a[3].s) === 1) ctx.strokeText(a[0], a[1], a[2]); else ctx.fillText(a[0], a[1], a[2]); break;
+            case "bmp": { const im = imageFor(a[0], redraw); if (!im) break; const d = a[2]; ctx.save(); if (a[3] && a[3].al != null) ctx.globalAlpha *= a[3].al / 255; else if (a[3] && a[3].c && a[3].c.length === 9) ctx.globalAlpha *= parseInt(a[3].c.slice(7), 16) / 255; const s = a[1]; if (s) ctx.drawImage(im, s[0], s[1], s[2] - s[0], s[3] - s[1], d[0], d[1], d[2] - d[0], d[3] - d[1]); else if (d && d[2] > d[0]) ctx.drawImage(im, d[0], d[1], d[2] - d[0], d[3] - d[1]); else if (d) ctx.drawImage(im, d[0], d[1]); ctx.restore(); break; }
+            case "bmpm": { const im = imageFor(a[0], redraw); if (!im) break; ctx.save(); ctx.transform(...a[1]); ctx.drawImage(im, 0, 0, a[0].w || im.width, a[0].h || im.height); ctx.restore(); break; }
+            case "drawable": { const im = imageFor(a[0], redraw); if (im && a[1]) ctx.drawImage(im, a[1][0], a[1][1], a[1][2] - a[1][0], a[1][3] - a[1][1]); else if (typeof a[0] === "string" && a[0].startsWith("color:") && a[1]) { ctx.fillStyle = a[0].slice(6); ctx.fillRect(a[1][0], a[1][1], a[1][2] - a[1][0], a[1][3] - a[1][1]); } break; }
+            case "clear": ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); ctx.restore(); break;
+            case "pixels": { const [w, h, px] = a; if (!w || !h || !px) break; const img = ctx.createImageData(w, h); for (let i = 0; i < Math.min(px.length, w * h); i++) { const c = px[i] >>> 0; img.data[i * 4] = (c >> 16) & 255; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255; img.data[i * 4 + 3] = c >>> 24; } ctx.putImageData(img, 0, 0); break; }
+            case "mesh": break;
+          }
         } catch {}
-        return;
       }
-      if (bindings[k]) {
-        e.preventDefault();
-        audio();
-        tap(...bindings[k]);
-        return;
+    }
+    function paint(c, ops) {
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      const redraw = () => { if (c.isConnected && last) { const v = last.views.find((x) => canvases.get(x.k) === c); if (v && v.d) paint(c, v.d); } };
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.save();
+      run(ctx, ops, redraw);
+      ctx.restore();
+    }
+    // ---------- OpenGL ES command replay on WebGL 2 ----------
+    const b64 = (s) => { const bin = atob(s || ""); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+    function typed(type, bytes) {
+      const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      if (type === 0x1406) return new Float32Array(buf, 0, buf.byteLength >> 2);
+      if (type === 0x1403) return new Uint16Array(buf, 0, buf.byteLength >> 1);
+      if (type === 0x1405) return new Uint32Array(buf, 0, buf.byteLength >> 2);
+      return new Uint8Array(buf);
+    }
+    function replayGL(c, key, cmds) {
+      let s = glState.get(key);
+      if (!s || cmds.some((x) => x[0] === "reset")) {
+        const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false, alpha: false });
+        if (!gl) { notice("This app draws with OpenGL ES and this WebView has no WebGL 2.", 4000); return; }
+        s = { gl, obj: new Map(), uni: new Map(), client: new Map(), clientBufs: new Map() };
+        glState.set(key, s);
+        c.dataset.backend = "webgl";
       }
-      if (e.target.tagName === "BUTTON" && (k === " " || k === "Enter")) return;
-      if (Object.hasOwn(keys, k)) {
-        e.preventDefault();
-        audio();
-        send("key/" + keys[k]);
+      const { gl, obj, uni } = s;
+      const o = (id) => (id ? obj.get(id) || null : null);
+      for (const cmd of cmds) {
+        const [name, ...a] = cmd;
+        try {
+          switch (name) {
+            case "reset": break;
+            case "mesh": mesh(gl, s, a); break;
+            case "glCreateShader": obj.set(a[0], gl.createShader(a[1])); break;
+            case "glShaderSource": { let src = a[1]; if (!/^\s*#version/.test(src)) src = src.replace(/^\s*precision\s+\w+\s+float\s*;?/m, (m) => m); gl.shaderSource(o(a[0]), src); break; }
+            case "glCompileShader": gl.compileShader(o(a[0])); break;
+            case "glCreateProgram": obj.set(a[0], gl.createProgram()); break;
+            case "glAttachShader": gl.attachShader(o(a[0]), o(a[1])); break;
+            case "glLinkProgram": for (const [n, loc] of a[1] || []) gl.bindAttribLocation(o(a[0]), loc, n); gl.linkProgram(o(a[0])); break;
+            case "uniformLoc": uni.set(a[1], gl.getUniformLocation(o(a[0]), a[2])); break;
+            case "glUseProgram": gl.useProgram(o(a[0])); break;
+            case "glDeleteShader": gl.deleteShader(o(a[0])); break;
+            case "glDeleteProgram": gl.deleteProgram(o(a[0])); break;
+            case "glGenBuffers": for (const id of a[0]) obj.set(id, gl.createBuffer()); break;
+            case "glGenTextures": for (const id of a[0]) obj.set(id, gl.createTexture()); break;
+            case "glGenFramebuffers": for (const id of a[0]) obj.set(id, gl.createFramebuffer()); break;
+            case "glGenRenderbuffers": for (const id of a[0]) obj.set(id, gl.createRenderbuffer()); break;
+            case "glGenVertexArrays": for (const id of a[0]) obj.set(id, gl.createVertexArray()); break;
+            case "glDeleteBuffers": for (const id of a[0]) { gl.deleteBuffer(o(id)); obj.delete(id); } break;
+            case "glDeleteTextures": for (const id of a[0]) { gl.deleteTexture(o(id)); obj.delete(id); } break;
+            case "glDeleteFramebuffers": for (const id of a[0]) { gl.deleteFramebuffer(o(id)); obj.delete(id); } break;
+            case "glDeleteRenderbuffers": for (const id of a[0]) { gl.deleteRenderbuffer(o(id)); obj.delete(id); } break;
+            case "glDeleteVertexArrays": for (const id of a[0]) { gl.deleteVertexArray(o(id)); obj.delete(id); } break;
+            case "glBindBuffer": gl.bindBuffer(a[0], o(a[1])); break;
+            case "glBindTexture": gl.bindTexture(a[0], o(a[1])); break;
+            case "glBindFramebuffer": gl.bindFramebuffer(a[0], o(a[1])); break;
+            case "glBindRenderbuffer": gl.bindRenderbuffer(a[0], o(a[1])); break;
+            case "glBindVertexArray": gl.bindVertexArray(o(a[0])); break;
+            case "glFramebufferTexture2D": gl.framebufferTexture2D(a[0], a[1], a[2], o(a[3]), a[4]); break;
+            case "glFramebufferRenderbuffer": gl.framebufferRenderbuffer(a[0], a[1], a[2], o(a[3])); break;
+            case "glBindBufferBase": gl.bindBufferBase(a[0], a[1], o(a[2])); break;
+            case "glBufferData": gl.bufferData(a[0], b64(a[1]), a[2]); break;
+            case "glBufferSubData": gl.bufferSubData(a[0], a[1], b64(a[2])); break;
+            case "glTexImage2D": gl.texImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8] ? typed(a[7], b64(a[8])) : null); break;
+            case "glTexSubImage2D": gl.texSubImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], typed(a[7], b64(a[8]))); break;
+            case "texBitmap": { const im = imageFor(a[2], () => {}); if (im) gl.texImage2D(a[0], a[1], gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); else { const src = image(a[2] && a[2].src); if (src) { const t = gl.getParameter(gl.TEXTURE_BINDING_2D), lvl = a[1], target = a[0]; const img = new Image(); img.onload = () => { const p = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(target, t); gl.texImage2D(target, lvl, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.bindTexture(target, p); }; img.src = src; } } break; }
+            case "glVertexAttribPointer": gl.vertexAttribPointer(a[0], a[1], a[2], !!a[3], a[4], a[5]); break;
+            case "clientAttrib": { let b = s.clientBufs.get(a[0]); if (!b) { b = gl.createBuffer(); s.clientBufs.set(a[0], b); } const prev = gl.getParameter(gl.ARRAY_BUFFER_BINDING); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, b64(a[5]), gl.STREAM_DRAW); gl.vertexAttribPointer(a[0], a[1], a[2], !!a[3], a[4], 0); gl.bindBuffer(gl.ARRAY_BUFFER, prev); break; }
+            case "clientElements": { s.elem ||= gl.createBuffer(); const prev = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, s.elem); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b64(a[3]), gl.STREAM_DRAW); gl.drawElements(a[0], a[1], a[2], 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, prev); break; }
+            case "glUniform1fv": case "glUniform2fv": case "glUniform3fv": case "glUniform4fv": case "glUniform1iv": case "glUniform2iv": case "glUniform3iv": case "glUniform4iv": gl[name.slice(2, 3).toLowerCase() + name.slice(3)](uni.get(a[0]) ?? null, a[1]); break;
+            case "glUniformMatrix2fv": case "glUniformMatrix3fv": case "glUniformMatrix4fv": gl[name.slice(2, 3).toLowerCase() + name.slice(3)](uni.get(a[0]) ?? null, !!a[1], a[2]); break;
+            default:
+              if (/^glUniform\d[fi]$/.test(name)) { gl[name.slice(2, 3).toLowerCase() + name.slice(3)](uni.get(a[0]) ?? null, ...a.slice(1)); break; }
+              if (name.startsWith("gl")) { const f = name.slice(2, 3).toLowerCase() + name.slice(3); if (typeof gl[f] === "function") gl[f](...a); }
+          }
+        } catch {}
       }
+    }
+    function mesh(gl, s, [clear, points, depth]) {
+      if (!s.mesh) {
+        const p = gl.createProgram();
+        const add = (t, src) => { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(p, sh); };
+        add(gl.VERTEX_SHADER, "attribute vec4 pos,tint;varying lowp vec4 v;void main(){gl_Position=pos;v=tint;}");
+        add(gl.FRAGMENT_SHADER, "varying lowp vec4 v;void main(){gl_FragColor=v;}");
+        gl.bindAttribLocation(p, 0, "pos"); gl.bindAttribLocation(p, 1, "tint"); gl.linkProgram(p);
+        s.mesh = { p, buf: gl.createBuffer() };
+      }
+      gl.useProgram(s.mesh.p); gl.bindBuffer(gl.ARRAY_BUFFER, s.mesh.buf);
+      gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+      gl.clearColor(...(clear || [0, 0, 0, 1]));
+      if (depth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const flat = new Float32Array((points || []).flat(2));
+      gl.bufferData(gl.ARRAY_BUFFER, flat, gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, flat.length / 8);
+    }
+    // ---------- input ----------
+    const keys = { ArrowLeft: 21, ArrowRight: 22, ArrowUp: 19, ArrowDown: 20, " ": 62, Enter: 66, Backspace: 67, Tab: 61, Escape: 4 };
+    window.addEventListener("keydown", (e) => {
+      const tag = e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.altKey || e.metaKey) return;
+      if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute?.("role") === "button") return;
+      let code = keys[e.key];
+      if (code == null && e.key.length === 1) { const ch = e.key.toLowerCase(); if (ch >= "a" && ch <= "z") code = 29 + ch.charCodeAt(0) - 97; else if (ch >= "0" && ch <= "9") code = 7 + +ch; }
+      if (code == null) return;
+      e.preventDefault();
+      if (!e.repeat) send("key/" + code);
+    });
+    window.addEventListener("keyup", (e) => {
+      const tag = e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      let code = keys[e.key];
+      if (code == null && e.key.length === 1) { const ch = e.key.toLowerCase(); if (ch >= "a" && ch <= "z") code = 29 + ch.charCodeAt(0) - 97; else if (ch >= "0" && ch <= "9") code = 7 + +ch; }
+      if (code != null && code !== 4) send("keyup/" + code);
+    });
+    document.querySelector("#back").onclick = () => send("back");
+    document.querySelector("#more").onclick = (e) => {
+      e.stopPropagation();
+      menuBox.replaceChildren(...menuItems.map(([i, t, checkable, checked]) => { const b = document.createElement("button"); b.textContent = (checkable ? (checked ? "☑ " : "☐ ") : "") + t; b.onclick = () => { menuBox.hidden = true; send("menu/" + i); }; return b; }));
+      menuBox.hidden = !menuBox.hidden;
     };
-    window.onkeyup=e=>{if([19,20,21,22].includes(keys[e.key]) && root.querySelector("div canvas")) send("neutral")};
-    document.onvisibilitychange = () =>
-      send(document.hidden ? "pause" : "resume");
-    try {
-      bindings = JSON.parse(localStorage.getItem("keys") || "{}");
-      prefs = localStorage.getItem("appState") || "";
-    } catch {}
-    send(prefs && prefs.length < 7000 ? "restore/" + hex(prefs) : "state");
+    document.addEventListener("click", () => (menuBox.hidden = true));
+    document.onvisibilitychange = () => send(document.hidden ? "pause" : "resume");
+    let resizeTimer;
+    window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { send("screen/" + root.clientWidth + "/" + root.clientHeight); if (last) render(last); }, 120); });
+    try { prefs = localStorage.getItem("appState") || ""; } catch {}
+    if (prefs && prefs.length < 200000) send("restore/" + hex(prefs));
+    send("screen/" + Math.max(200, root.clientWidth) + "/" + Math.max(200, root.clientHeight));
   </script>
 </html>

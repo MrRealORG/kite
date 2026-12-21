@@ -176,6 +176,24 @@ impl Runtime {
         };
         serde_json::to_vec(&v).unwrap_or_default()
     }
+    /// Image bytes the player shows: res/ and assets/ entries of the APK and decoded app bitmaps.
+    pub fn resource(&mut self, path: &str) -> Option<(&'static str, Vec<u8>)> {
+        if let Some(id) = path.strip_prefix("/bmp/") {
+            let r: vm::Ref = id.parse().ok()?;
+            let b = droid::st(&mut self.vm).bitmaps.get(&r)?.data.clone()?;
+            return Some((image_mime(&b), b));
+        }
+        let name = path.strip_prefix("/res/")?;
+        if !(name.starts_with("res/") || name.starts_with("assets/")) || name.contains("..") || name.contains('\\') {
+            return None;
+        }
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".png") && !lower.ends_with(".jpg") && !lower.ends_with(".jpeg") && !lower.ends_with(".webp") && !lower.ends_with(".gif") {
+            return None;
+        }
+        let b = droid::zip_entry(&mut self.vm, name, 16 << 20)?;
+        Some((image_mime(&b), b))
+    }
     /// Framework methods the app called that KITE only stubs (for diagnostics).
     pub fn stubs(&self) -> Vec<(String, u32)> {
         self.vm.stubs.iter().map(|(k, v)| (k.clone(), *v)).collect()
@@ -259,4 +277,18 @@ fn components(tags: &[resources::Tag], package: &str) -> Vec<(String, String, Ve
         }
     }
     out
+}
+
+fn image_mime(b: &[u8]) -> &'static str {
+    if b.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if b.starts_with(&[0xff, 0xd8]) {
+        "image/jpeg"
+    } else if b.starts_with(b"GIF8") {
+        "image/gif"
+    } else if b.len() > 12 && &b[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "application/octet-stream"
+    }
 }

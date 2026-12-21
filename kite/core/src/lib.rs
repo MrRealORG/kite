@@ -223,6 +223,11 @@ impl Game {
                 self.runtime.as_ref()?.lock().ok()?.event(input),
             ));
         }
+        if path.starts_with("/res/") || path.starts_with("/bmp/") {
+            if let Some(rt) = self.runtime.as_ref() {
+                return rt.lock().ok()?.resource(path);
+            }
+        }
         if let Some(hex) = path.strip_prefix("/run/") {
             let dex = self.dex.as_ref()?;
             if hex.len() > 192 || hex.len() % 2 != 0 || !hex.is_ascii() {
