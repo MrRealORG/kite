@@ -24,7 +24,7 @@ The original profile DEX decoder is private to the two pinned utility builds. Re
 
 ## General runtime
 
-Build test fixtures from kite/ with a JDK, zip and Android build tools 35.0.0. These are developer dependencies only. The script creates a temporary signing key for each build. Keep generated APKs out of the repository.
+Build test fixtures from kite/ with Zig 0.14.1 (for Prism), a JDK, zip and Android build tools 35.0.0. These are developer dependencies only. The script creates a temporary signing key for each build. Keep generated APKs out of the repository.
 
 ```sh
 export TOOLS="$ANDROID_HOME/build-tools/35.0.0"
@@ -34,4 +34,6 @@ cargo build --manifest-path core/Cargo.toml --example probe
 python scripts/runtime_check.py
 ```
 
-Pass a trusted local copy of org.vi_server.red_screen_3.apk as the optional last argument to include the independent smoke test. Keep app names out of the generic engine. Test alternative package names, malformed headers, empty files, missing Android calls, saved state and bounded execution.
+Pass a trusted local copy of org.vi_server.red_screen_3.apk as the optional last argument to include the independent smoke test. An optional second path to com.tmendes.dadosd_4.apk exercises the Generate button. Set KITE_REQUIRE_WEBGL=1 to assert WebGL in addition to the forced Canvas fallback. The network test checks denial by default. Set KITE_TEST_NET=1 only for trusted fixtures to permit the probe to read GitHub Zen without a dialog. This variable has no effect on the desktop player.
+
+Keep app names out of the generic engine. Test alternative package names, malformed headers, empty files, missing Android calls, saved state and bounded execution.

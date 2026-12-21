@@ -208,6 +208,13 @@ impl Game {
         Some((mime(key)?, self.files.get(key)?.as_slice()))
     }
 
+    pub fn set_network_consent(&self, callback: fn(&str) -> bool) {
+        if let Some(vm) = &self.runtime {
+            if let Ok(mut rt) = vm.lock() {
+                rt.consent(callback)
+            }
+        }
+    }
     pub fn response(&self, path: &str) -> Option<(&'static str, Vec<u8>)> {
         if let Some(input) = path.strip_prefix("/event/") {
             return Some((

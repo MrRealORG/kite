@@ -37,6 +37,29 @@ def exercise(page, name):
         page.wait_for_function("()=>document.querySelector('canvas').getContext('2d').getImageData(340,526,1,1).data[1]===230")
         c.click(position={"x":310,"y":526})
         check(310,526)
+    elif name in ("prism", "fallback"):
+        c=page.locator("canvas")
+        c.wait_for()
+        if name=="fallback":
+            assert c.get_attribute("data-backend")=="canvas"
+        elif os.getenv("KITE_REQUIRE_WEBGL"):
+            assert c.get_attribute("data-backend")=="webgl"
+        first=c.evaluate("c=>c.toDataURL()")
+        page.keyboard.press("Space")
+        page.wait_for_function("before=>document.querySelector('canvas').toDataURL()!==before",arg=first)
+        assert len(first)>5000
+    elif name=="online":
+        page.set_default_timeout(15000)
+        page.get_by_text("Get a quote").click()
+        if os.getenv("KITE_TEST_NET")=="1":
+            page.wait_for_function("()=>!document.body.innerText.includes('GitHub Zen') && document.body.innerText.includes('Get a quote')")
+            assert not page.locator("#notice").is_visible()
+        else:
+            page.get_by_text("Network request blocked",exact=False).wait_for()
+    elif name=="dados":
+        page.get_by_text("Gerar Dados").click()
+        page.get_by_text("111.111.111.111",exact=True).wait_for(state="hidden")
+        page.get_by_text("Copied inside KITE only",exact=False).wait_for()
     elif name=="red":
         page.wait_for_function("()=>document.querySelector('main>div')?.style.backgroundColor==='rgb(255, 0, 0)'")
     else:
@@ -44,11 +67,17 @@ def exercise(page, name):
 
 if __name__=="__main__":
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=os.getenv("KITE_CHROME"))
-        for n in ("counter","game","red"):
+        browser=pw.chromium.launch(executable_path=os.getenv("KITE_CHROME"),args=["--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader"])
+        for n in ("counter","game","prism","online","red","dados"):
             path=root/"core/target/samples"/(n+".apk")
+            if n=="dados":
+                if len(sys.argv)<3:continue
+                path=Path(sys.argv[2])
             if n=="red":
                 if len(sys.argv)<2:continue
                 path=Path(sys.argv[1])
             test(browser,{"id":n,"name":n,"version":"local"},path,exercise)
+        browser.close()
+        browser=pw.chromium.launch(executable_path=os.getenv("KITE_CHROME"),args=["--disable-webgl"])
+        test(browser,{"id":"fallback","name":"Prism fallback","version":"local"},root/"core/target/samples/prism.apk",exercise)
         browser.close()

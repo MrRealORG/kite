@@ -1,6 +1,7 @@
 use super::{bridge::State, HashMap, Reader, R};
 #[derive(Default)]
 struct Method {
+    flags: usize,
     class: usize,
     name: usize,
     shorty: usize,
@@ -133,7 +134,8 @@ impl Program {
                 let mut id = 0;
                 for _ in 0..count {
                     id += d.leb(&mut p)?;
-                    d.leb(&mut p)?;
+                    let flags = d.leb(&mut p)?;
+                    methods.get_mut(id).ok_or("Invalid DEX method index")?.flags = flags;
                     let off = d.leb(&mut p)?;
                     if off == 0 {
                         continue;
@@ -184,6 +186,16 @@ impl Program {
             return Err("DEX call depth exceeded".into());
         }
         let m = self.methods.get(id).ok_or("Invalid invoke target")?;
+        if m.flags & 0x100 != 0 {
+            return state.libraries.invoke(
+                &self.strings[m.class],
+                &self.strings[m.name],
+                &self.strings[m.shorty],
+                args,
+                m.flags & 8 != 0,
+                &mut state.fuel,
+            );
+        }
         if m.code.is_empty() {
             return state.host(
                 &self.strings[m.class],
@@ -278,6 +290,50 @@ impl Program {
                     regs[a] = state.alloc("array")?;
                     state.object(regs[a])?.array.resize(n, 0);
                     pc += 1
+                }
+                0x24 | 0x25 => {
+                    let packed = word(pc + 1)? as usize;
+                    pc += 2;
+                    if op == 0x24 && b > 5 {
+                        return Err("Bad filled array".into());
+                    }
+                    let vals: Vec<i32> = if op == 0x25 {
+                        regs.get(packed..packed + dst)
+                            .ok_or("Invalid filled-array range")?
+                            .to_vec()
+                    } else {
+                        (0..b)
+                            .map(|i| regs[if i == 4 { a } else { (packed >> (4 * i)) & 15 }])
+                            .collect()
+                    };
+                    state.charge(vals.len() * 4)?;
+                    ret = state.alloc("array")?;
+                    state.object(ret)?.array = vals;
+                }
+                0x26 => {
+                    let t = jump(int(pc)?)?;
+                    pc += 2;
+                    if word(t)? != 0x300 {
+                        return Err("Bad DEX array payload".into());
+                    }
+                    let width = word(t + 1)?;
+                    let n = int(t + 2)? as usize;
+                    if !matches!(width, 1 | 2 | 4) || n > 2048 {
+                        return Err("Unsupported DEX array payload".into());
+                    }
+                    state.fuel = state.fuel.checked_sub(n).ok_or("Array budget")?;
+                    let dest = state
+                        .object(regs[dst])?
+                        .array
+                        .get_mut(..n)
+                        .ok_or("Array bounds")?;
+                    for (i, x) in dest.iter_mut().enumerate() {
+                        *x = match width {
+                            1 => (word(t + 4 + i / 2)? >> (8 * (i % 2))) as u8 as i32,
+                            2 => word(t + 4 + i)? as i16 as i32,
+                            _ => int(t + 4 + 2 * i)?,
+                        }
+                    }
                 }
                 0x28 => pc = jump(dst as i8 as i32)?,
                 0x29 => pc = jump(word(pc)? as i16 as i32)?,

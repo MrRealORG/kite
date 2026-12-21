@@ -1,9 +1,10 @@
-// Restricted Android API bridge. Values from guest code can only change an
-// in-memory view model. The UI receives JSON, never executable markup.
+// Restricted Android API bridge with one consent-gated HTTPS endpoint. The UI receives JSON, never executable markup.
 use super::{machine::Program, resources, HashMap, Serialize, Table, R};
 use serde_json::{json, Value};
 #[derive(Default)]
 pub struct Object {
+    pub position: usize,
+    runnable: i32,
     class: String,
     pub fields: HashMap<u16, i32>,
     pub array: Vec<i32>,
@@ -31,6 +32,15 @@ struct View {
     id: i32,
 }
 pub struct State {
+    pub internet: bool,
+    pub consent: Option<fn(&str) -> bool>,
+    click: bool,
+    spent: bool,
+    jobs: Vec<i32>,
+    toast: String,
+    clipboard: String,
+    pub gl: super::gl::Scene,
+    pub libraries: super::arm::Libraries,
     table: Table,
     layouts: HashMap<String, Vec<u8>>,
     class: String,
@@ -73,8 +83,17 @@ impl State {
         class: String,
     ) -> Self {
         Self {
+            internet: false,
+            consent: None,
+            click: false,
+            spent: false,
+            jobs: vec![],
+            toast: String::new(),
+            clipboard: String::new(),
             table,
             layouts,
+            gl: Default::default(),
+            libraries: Default::default(),
             package,
             class,
             heap: vec![Object::default()],
@@ -263,6 +282,27 @@ impl State {
         let class = self.obj(root)?.class.clone();
         self.draw.clear();
         self.again = false;
+        if self.gl.renderer != 0 {
+            let renderer = self.gl.renderer;
+            let cls = self.obj(renderer)?.class.clone();
+            let handle = self.gl.handle;
+            if !self.gl.initialized {
+                p.named(self, &cls, "onSurfaceCreated", &[renderer, handle, 0])?;
+                p.named(
+                    self,
+                    &cls,
+                    "onSurfaceChanged",
+                    &[renderer, handle, 480, 760],
+                )?;
+                self.gl.initialized = true;
+            }
+            p.named(self, &cls, "onDrawFrame", &[renderer, handle])?
+                .ok_or("Missing GL10 renderer")?;
+            self.view(root)?.kind = "Canvas".into();
+            self.draw.push(self.gl.frame());
+            self.again |= self.gl.continuous;
+            return Ok(());
+        }
         if p.named(self, &class, "onDraw", &[root, self.canvas])?
             .is_some()
         {
@@ -302,6 +342,8 @@ impl State {
                 end = end.max(k + 1)
             }
         };
+        keep(self.gl.renderer);
+        keep(self.gl.handle);
         for obj in &self.heap {
             for i in obj.fields.values().chain(&obj.array) {
                 keep(*i)
@@ -327,6 +369,9 @@ impl State {
         self.fuel = 75000;
         let base = self.heap.len();
         self.beep = false;
+        self.click = false;
+        self.jobs.clear();
+        self.toast.clear();
         let mut args = input.split('/');
         let action = args.next().unwrap_or("");
         let mut number = || {
@@ -349,6 +394,9 @@ impl State {
                     self.package.clone(),
                     self.class.clone(),
                 );
+                new.libraries = self.libraries.reset();
+                new.internet = self.internet;
+                new.consent = self.consent;
                 new.prefs = prefs;
                 new.start(p)?;
                 *self = new;
@@ -361,6 +409,8 @@ impl State {
                 }
                 let listener = v.listener;
                 let handler = v.handler.clone();
+                self.click = true;
+                self.spent = false;
                 if listener != 0 {
                     let class = self.obj(listener)?.class.clone();
                     p.named(self, &class, "onClick", &[listener, key])?
@@ -369,6 +419,19 @@ impl State {
                     let class = self.class.clone();
                     p.named(self, &class, &handler, &[self.activity, key])?
                         .ok_or("Unknown XML click handler")?;
+                }
+                for _ in 0..4 {
+                    if self.jobs.is_empty() {
+                        break;
+                    }
+                    let id = self.jobs.remove(0);
+                    let c = self.obj(id)?.class.clone();
+                    p.named(self, &c, "run", &[id])?
+                        .ok_or("Runnable unavailable")?;
+                }
+                self.click = false;
+                if !self.jobs.is_empty() {
+                    return Err("Too many callbacks".into());
                 }
                 self.paint(p)?
             }
@@ -424,11 +487,14 @@ impl State {
         if views.len() > 512 {
             return Err("Too many views".into());
         }
-        serde_json::to_vec(&json!({"views":views,"root":self.root,"draw":self.draw,"frame":self.again,"beep":self.beep,"prefs":self.prefs})).map_err(|e|e.to_string())
+        serde_json::to_vec(&json!({"toast":self.toast,"views":views,"root":self.root,"draw":self.draw,"frame":self.again,"beep":self.beep,"prefs":self.prefs})).map_err(|e|e.to_string())
     }
     pub fn host(&mut self, class: &str, name: &str, shorty: &str, args: &[i32]) -> R<i32> {
         let arg = |i: usize| args.get(i).copied().unwrap_or(0);
         let (x, y, z) = (arg(0), arg(1), arg(2));
+        if class == "Ljavax/microedition/khronos/opengles/GL10;" {
+            return super::gl::call(self, name, args);
+        }
         if !class.starts_with("Landroid/")
             && !class.starts_with("Ljava/")
             && class != self.class
@@ -437,6 +503,115 @@ impl State {
             return Err(format!("Unsupported dependency {class}.{name}"));
         }
         Ok(match name {
+            "<init>" if class == "Ljava/lang/Thread;" && args.len() == 2 => {
+                self.object(x)?.runnable = y;
+                0
+            }
+            "start" if class == "Ljava/lang/Thread;" && self.click => {
+                let r = self.obj(x)?.runnable;
+                self.jobs.push(r);
+                0
+            }
+            "post" if self.click => {
+                self.jobs.push(y);
+                1
+            }
+            "<init>"
+                if matches!(
+                    class,
+                    "Ljava/net/URL;" | "Ljava/io/InputStreamReader;" | "Ljava/io/BufferedReader;"
+                ) && args.len() == 2 =>
+            {
+                let value = self.text(y)?;
+                self.charge(value.len())?;
+                self.object(x)?.text = value;
+                0
+            }
+            "openStream" if class == "Ljava/net/URL;" => {
+                let allowed = std::mem::take(&mut self.click);
+                let data = super::network::read(
+                    &self.text(x)?,
+                    self.internet && allowed && !self.spent,
+                    self.consent,
+                )?;
+                self.click = allowed;
+                self.spent = true;
+                self.string(&data)?
+            }
+            "readLine" if class == "Ljava/io/BufferedReader;" => {
+                let data = self.text(x)?;
+                if data.is_empty() {
+                    0
+                } else {
+                    let (line, next) = data.split_once('\n').unwrap_or((&data, ""));
+                    self.object(x)?.text = next.to_owned();
+                    self.string(line.trim_end_matches('\r'))?
+                }
+            }
+            "close" if class == "Ljava/io/BufferedReader;" => 0,
+            "makeText" if class == "Landroid/widget/Toast;" => {
+                let text = if self.table.contains_key(&(y as u32)) {
+                    self.resource(y)?
+                } else {
+                    self.text(y)?
+                };
+                self.string(&text)?
+            }
+            "show" if class == "Landroid/widget/Toast;" => {
+                self.toast = if self.clipboard.is_empty() {
+                    self.text(x)?
+                } else {
+                    "Copied inside KITE only".into()
+                };
+                0
+            }
+            "loadLibrary" if class == "Ljava/lang/System;" => {
+                let lib = self.text(x)?;
+                self.libraries.load(&lib)?;
+                0
+            }
+            "setRenderer" => {
+                self.gl.renderer = y;
+                self.gl.handle = self.alloc("GL10")?;
+                0
+            }
+            "setRenderMode" => {
+                self.gl.continuous = y != 0;
+                0
+            }
+            "requestRender" => {
+                self.again = true;
+                0
+            }
+            "setEGLContextClientVersion" if y == 1 => 0,
+            "allocateDirect" if class == "Ljava/nio/ByteBuffer;" => {
+                if !(0..=8192).contains(&x) {
+                    return Err("Buffer too large".into());
+                }
+                self.alloc("ByteBuffer")?
+            }
+            "order" | "asFloatBuffer" if class.starts_with("Ljava/nio/") => x,
+            "nativeOrder" if class == "Ljava/nio/ByteOrder;" => self.alloc("ByteOrder")?,
+            "put" if class == "Ljava/nio/FloatBuffer;" && shorty == "LL" => {
+                let data = self.obj(y)?.array.clone();
+                self.charge(data.len() * 4)?;
+                let buf = self.object(x)?;
+                buf.position = data.len();
+                buf.array = data;
+                x
+            }
+            "position" if class.starts_with("Ljava/nio/") => {
+                if args.len() == 1 {
+                    self.obj(x)?.position as i32
+                } else {
+                    if y < 0 || y as usize > self.obj(x)?.array.len() {
+                        return Err("Float buffer position".into());
+                    }
+                    self.object(x)?.position = y as usize;
+                    x
+                }
+            }
+
             "<init>" if class.starts_with("Landroid/") || class.starts_with("Ljava/") => {
                 if class == "Ljava/lang/StringBuilder;" && args.len() == 2 {
                     let s = self.text(y)?;
@@ -529,6 +704,14 @@ impl State {
                 self.view(x)?.hidden = y != 0;
                 0
             }
+            "setText" if class == "Landroid/text/ClipboardManager;" => {
+                self.clipboard = self.text(y)?;
+                self.toast = "Copied inside KITE only".into();
+                0
+            }
+            "getText" if class == "Landroid/text/ClipboardManager;" => {
+                self.string(&self.clipboard.clone())?
+            }
             "setText" | "setHint" => {
                 let s = if self.table.contains_key(&(y as u32)) {
                     self.resource(y)?
@@ -546,8 +729,34 @@ impl State {
                 let s = self.view(x)?.label.clone();
                 self.string(&s)?
             }
+            "getStringArray" => {
+                let vals: Vec<String> =
+                    serde_json::from_str(&self.resource(y)?).map_err(|_| "Missing string array")?;
+                if vals.len() > 256 {
+                    return Err("Array limit".into());
+                }
+                let arr = self.alloc("[Ljava/lang/String;")?;
+                self.charge(vals.len() * 4)?;
+                for v in vals {
+                    let id = self.string(&resources::resolve(&self.table, &v))?;
+                    self.object(arr)?.array.push(id);
+                }
+                arr
+            }
+            "nextInt" if class == "Ljava/util/Random;" && y > 0 => {
+                (std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .subsec_nanos()
+                    % y as u32) as i32
+            }
             "getString" => {
-                let s = self.resource(y)?;
+                let mut s = self.resource(y)?;
+                if args.len() == 3 {
+                    if let Some(id) = self.obj(z)?.array.first() {
+                        s = s.replacen("%1$s", &self.text(*id)?, 1);
+                    }
+                }
                 self.string(&s)?
             }
             "getColor" => i32::from_str_radix(self.resource(y)?.trim_start_matches('#'), 16)

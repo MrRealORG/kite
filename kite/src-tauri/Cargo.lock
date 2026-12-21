@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "kite"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "kite-core",
  "rfd",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "kite-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "serde",

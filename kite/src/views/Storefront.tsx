@@ -414,7 +414,7 @@ export default function Storefront() {
           {nav("Settings")}
           <div className="status">
             <b />
-            KITE Core<span>0.5</span>
+            KITE Core<span>0.6</span>
           </div>
         </nav>
       </aside>
@@ -511,8 +511,9 @@ export default function Storefront() {
                   Local APKs
                   <small>
                     Open a trusted, single-DEX APK up to 64 MiB. Core runs a
-                    subset of Android code offline. Native libraries and Play
-                    services are unavailable.
+                    limited set of Android APIs, ARM64 integer functions and 3D
+                    triangles. Only GitHub Zen can be requested, with your
+                    approval.
                   </small>
                 </div>
                 <button
@@ -624,7 +625,7 @@ export default function Storefront() {
               </div>
               <div className="row">
                 <div>
-                  KITE Core 0.5.0
+                  KITE Core 0.6.0
                   <small>
                     The store checks F-Droid downloads against pinned hashes.
                     Local APKs are saved separately and are not checked for

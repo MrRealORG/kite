@@ -1,7 +1,10 @@
-//! Generic offline runtime. It never loads Android native libraries, exposes
+//! Restricted runtime. It never loads Android native libraries, exposes
 //! host handles to DEX, or executes APK JavaScript.
+mod arm;
 mod bridge;
+mod gl;
 mod machine;
+mod network;
 mod resources;
 use resources::Table;
 use serde::Serialize;
@@ -100,14 +103,37 @@ impl Runtime {
         let dex = entry(&mut zip, "classes.dex", 8 << 20)?;
         let program = machine::Program::parse(&dex)?;
         let mut vm = bridge::State::new(table, layouts, package.clone(), class);
+        vm.internet = manifest.iter().any(|tag| {
+            tag.1 == "uses-permission"
+                && tag
+                    .2
+                    .get("name")
+                    .is_some_and(|v| v == "android.permission.INTERNET")
+        });
+        let mut native_budget = 8usize << 20;
+        let libs = zip
+            .file_names()
+            .filter(|s| s.starts_with("lib/arm64-v8a/lib") && s.ends_with(".so"))
+            .take(16)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for name in libs {
+            if let Ok(data) = entry(&mut zip, &name, native_budget as u64) {
+                native_budget -= data.len();
+                vm.libraries.add(name, data);
+            }
+        }
         if let Err(e) = vm.start(&program) {
             return Err(if native {
-                format!("{e} This APK also contains native libraries, which Core cannot load yet.")
+                format!("{e} Only simple ARM64 integer JNI functions are supported.")
             } else {
                 e
             });
         }
         Ok((package, name, Self { program, vm }))
+    }
+    pub fn consent(&mut self, callback: fn(&str) -> bool) {
+        self.vm.consent = Some(callback)
     }
     pub fn event(&mut self, input: &str) -> Vec<u8> {
         let result = self.vm.event(&self.program, input);

@@ -160,7 +160,18 @@
           const reply = await fetch("/event/" + path, { cache: "no-store" });
           if (!reply.ok) throw Error("The app did not reply.");
           const state = await reply.json();
+          if (
+            [
+              "Network request blocked",
+              "HTTPS request failed",
+              "System curl unavailable",
+            ].includes(state.error)
+          ) {
+            notice(state.error, 2500);
+            return;
+          }
           if (state.error) throw Error(state.error);
+          if (state.toast) notice(state.toast, 2200);
           if (state.beep) beep();
           const saved = JSON.stringify(state.prefs);
           if (prefs !== saved) {
@@ -219,7 +230,91 @@
       };
       return c;
     }
+    function mesh(c, [, clear, points, depth]) {
+      const gl = c.getContext("webgl", {
+        preserveDrawingBuffer: true,
+        alpha: false,
+      });
+      if (!gl) {
+        c.dataset.backend = "canvas";
+        const ctx = c.getContext("2d");
+        const color = (rgba) =>
+          "rgba(" +
+          rgba
+            .slice(0, 3)
+            .map((v) => Math.round(v * 255))
+            .join(",") +
+          "," +
+          rgba[3] +
+          ")";
+        ctx.fillStyle = color(clear);
+        ctx.fillRect(0, 0, c.width, c.height);
+        const faces = [];
+        for (let i = 0; i + 2 < points.length; i += 3) {
+          const tri = points.slice(i, i + 3);
+          if (tri.every(([x, y, z, w]) => w > 0.001 && Math.abs(z) <= w))
+            faces.push({ tri, z: tri.reduce((s, [, , z, w]) => s + z / w, 0) });
+        }
+        if (depth) faces.sort((a, b) => b.z - a.z);
+        for (const { tri } of faces) {
+          ctx.beginPath();
+          for (const [x, y, , w] of tri)
+            ctx.lineTo((1 + x / w) * 240, (1 - y / w) * 380);
+          ctx.closePath();
+          ctx.fillStyle = color(tri[0].slice(4));
+          ctx.fill();
+        }
+        return;
+      }
+      if (!c.dataset.backend) {
+        const program = gl.createProgram();
+        function attach(type, src) {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+            throw Error("3D shader compilation failed");
+          gl.attachShader(program, s);
+          gl.deleteShader(s);
+        }
+        attach(
+          gl.VERTEX_SHADER,
+          "attribute vec4 pos,tint;varying lowp vec4 v;void main(){gl_Position=pos;v=tint;}",
+        );
+        attach(
+          gl.FRAGMENT_SHADER,
+          "varying lowp vec4 v;void main(){gl_FragColor=v;}",
+        );
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+          throw Error("3D pipeline unavailable");
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        for (const [i, name] of ["pos", "tint"].entries()) {
+          const loc = gl.getAttribLocation(program, name);
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 32, 16 * i);
+        }
+        c.dataset.backend = "webgl";
+        c.addEventListener("webglcontextlost", (e) => e.preventDefault());
+        c.addEventListener(
+          "webglcontextrestored",
+          () => delete c.dataset.backend,
+        );
+      }
+      gl.clearColor(...clear);
+      if (depth) gl.enable(gl.DEPTH_TEST);
+      else gl.disable(gl.DEPTH_TEST);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array(points.flat()),
+        gl.STREAM_DRAW,
+      );
+      gl.drawArrays(gl.TRIANGLES, 0, points.length);
+    }
     function paint(c, ops) {
+      if (ops[0]?.[0] === "mesh") return mesh(c, ops[0]);
       const ctx = c.getContext("2d");
       for (const [name, color, [a, b, d, e], text, size] of ops) {
         ctx.fillStyle = color;

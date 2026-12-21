@@ -10,6 +10,16 @@ use wry::{http::Response, NewWindowResponse, WebContext, WebViewBuilder};
 
 pub fn run(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let game = kite_core::Game::load(file)?;
+    game.set_network_consent(|url| {
+        rfd::MessageDialog::new()
+            .set_title("KITE · Allow one HTTPS request?")
+            .set_description(format!(
+                "This APK wants to read {url}\nThe website will see your IP address."
+            ))
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show()
+            == rfd::MessageDialogResult::Ok
+    });
     let data = std::path::PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Missing local app folder")?,
     )
@@ -24,20 +34,32 @@ pub fn run(file: &Path) -> Result<(), Box<dyn std::error::Error>> {
         .with_inner_size(LogicalSize::new(480., 760.))
         .with_min_inner_size(LogicalSize::new(320., 420.))
         .build(&events)?;
+    let game = std::sync::Arc::new(game);
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_initialization_script(game.controls())
-        .with_custom_protocol("kitegame".into(), move |_, request| {
-            let resource = game.response(request.uri().path());
-            let found = resource.is_some();
-            let (mime, body) = resource.unwrap_or(("text/plain", b"Not found".to_vec()));
-            Response::builder()
-                .status(if found { 200 } else { 404 })
-                .header("Content-Type", mime)
-                .header("Content-Security-Policy", kite_core::POLICY)
-                .header("X-Content-Type-Options", "nosniff")
-                .header("Cache-Control", "no-store")
-                .body(body.into())
-                .unwrap()
+        .with_asynchronous_custom_protocol("kitegame".into(), move |_, request, responder| {
+            let click = request.uri().path().starts_with("/event/click/");
+            let game = game.clone();
+            let serve = move || {
+                let resource = game.response(request.uri().path());
+                let found = resource.is_some();
+                let (mime, body) = resource.unwrap_or(("text/plain", b"Not found".to_vec()));
+                responder.respond(
+                    Response::builder()
+                        .status(if found { 200 } else { 404 })
+                        .header("Content-Type", mime)
+                        .header("Content-Security-Policy", kite_core::POLICY)
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header("Cache-Control", "no-store")
+                        .body(body)
+                        .unwrap(),
+                );
+            };
+            if click {
+                std::thread::spawn(serve);
+            } else {
+                serve();
+            }
         })
         .with_navigation_handler(|url| {
             url.starts_with("http://kitegame.localhost/")

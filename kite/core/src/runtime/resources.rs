@@ -245,6 +245,31 @@ pub fn table(data: &[u8]) -> R<Table> {
                         let pos = start + off;
                         let f = c.u16(pos + 2)?;
                         if f & 1 != 0 {
+                            let count = c.u32(pos + 12)? as usize;
+                            let header = c.u16(pos)? as usize;
+                            if header >= 16 && count <= 256 {
+                                let mut list = Vec::new();
+                                for n in 0..count {
+                                    let v = pos + header + 12 * n;
+                                    if ![0x01000000, 0x02000000]
+                                        .contains(&(c.u32(v)?.wrapping_sub(n as u32)))
+                                    {
+                                        break;
+                                    }
+                                    let s = value(&strings, c.byte(v + 7)?, c.u32(v + 8)?)?;
+                                    remaining =
+                                        remaining.checked_sub(s.len() + 8).ok_or("Array budget")?;
+                                    list.push(s);
+                                }
+                                if list.len() == count {
+                                    let s = serde_json::to_string(&list)
+                                        .map_err(|_| "Invalid array")?;
+                                    remaining = remaining
+                                        .checked_sub(s.len() + 48)
+                                        .ok_or("Resource budget")?;
+                                    t.insert(key, s);
+                                }
+                            }
                             continue;
                         }
                         let (k, x) = if f & 8 != 0 {
