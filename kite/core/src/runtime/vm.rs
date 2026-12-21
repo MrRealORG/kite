@@ -383,6 +383,10 @@ impl Vm {
                 tc[di][t] = vm.syms.get(&name);
             }
             for (ci, c) in vm.dexes[di].classes.iter().enumerate() {
+                if api_stub(&vm.dexes[di], c) {
+                    // R8 ships throwing stand-ins for newer platform classes; the platform copy wins as on a device.
+                    continue;
+                }
                 let s = tc[di][c.ty as usize];
                 vm.defs.entry(s).or_insert((di as u16, ci as u32));
             }
@@ -2319,4 +2323,17 @@ impl Obj {
     pub fn n_is_host(&self) -> bool {
         matches!(self.n, Native::Host(_))
     }
+}
+
+/// True for an app-bundled android.* class whose static initializer just throws NoClassDefFoundError.
+fn api_stub(d: &Dex, c: &super::dex::ClassDef) -> bool {
+    let name = d.ty(c.ty);
+    if !name.starts_with("Landroid/") || name.starts_with("Landroid/support/") || name.starts_with("Landroid/arch/") {
+        return false;
+    }
+    c.methods.iter().any(|m| {
+        let mid = &d.methods[m.idx as usize];
+        &*d.strings[mid.name as usize] == "<clinit>"
+            && m.code.as_ref().is_some_and(|code| code.insns.len() >= 2 && code.insns[0] & 0xff == 0x22 && d.ty(code.insns[1] as u32) == "Ljava/lang/NoClassDefFoundError;")
+    })
 }

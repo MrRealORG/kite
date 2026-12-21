@@ -1325,3 +1325,89 @@ pub fn unit_conv(vm: &Vm, unit: Ref, v: u64, to: u64) -> u64 {
     let ns = unit_ns(vm.xget(unit, "unit")) * (v as i64 as i128);
     (ns / unit_ns(to)).clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64
 }
+
+// ---- java.util.concurrent.atomic arrays (single-threaded VM, so plain array updates) ----
+fn atom_arr(vm: &mut Vm, r: Ref) -> VR<Ref> {
+    let a = vm.xget(r, "arr") as Ref;
+    if a == 0 {
+        return Err(vm.npe("atomic array"));
+    }
+    Ok(a)
+}
+fn atom_idx(vm: &mut Vm, r: Ref, i: u32) -> VR<(Ref, usize)> {
+    let a = atom_arr(vm, r)?;
+    let n = vm.arr(a)?.len();
+    if i as usize >= n {
+        return Err(vm.throw("Ljava/lang/IndexOutOfBoundsException;", &format!("index {}", i as i32)));
+    }
+    Ok((a, i as usize))
+}
+fn atom_get(vm: &mut Vm, r: Ref, i: u32) -> VR<u64> {
+    let (a, i) = atom_idx(vm, r, i)?;
+    Ok(vm.arr(a)?.get(i).unwrap_or(0))
+}
+fn atom_set(vm: &mut Vm, r: Ref, i: u32, v: u64) -> VR<u64> {
+    let (a, i) = atom_idx(vm, r, i)?;
+    let old = vm.arr(a)?.get(i).unwrap_or(0);
+    vm.arr_mut(a)?.set(i, v);
+    Ok(old)
+}
+fn atom_init(vm: &mut Vm, r: Ref, arg: u32, desc: &str) -> VR<()> {
+    // (int length) or (array) which is copied
+    let arr = if arg != 0 && vm.cls_of(arg).is_some() && vm.arr(arg).is_ok() {
+        let n = vm.arr(arg)?.len();
+        let c = vm.new_array(desc, n)?;
+        for i in 0..n {
+            let x = vm.arr(arg)?.get(i).unwrap_or(0);
+            vm.arr_mut(c)?.set(i, x);
+        }
+        c
+    } else {
+        vm.new_array(desc, (arg as i32).max(0) as usize)?
+    };
+    vm.xset(r, "arr", arr as u64);
+    Ok(())
+}
+pub fn register_atomic_arrays(vm: &mut Vm) {
+    vm.reg("Ljava/util/concurrent/atomic/AtomicReferenceArray;", &[
+        ("<init>", h!(vm, a, { atom_init(vm, a[0], a[1], "[Ljava/lang/Object;")?; 0 })),
+        ("length", h!(vm, a, { let x = atom_arr(vm, a[0])?; vm.arr(x)?.len() as u64 })),
+        ("get", h!(vm, a, atom_get(vm, a[0], a[1])?)),
+        ("getAcquire", h!(vm, a, atom_get(vm, a[0], a[1])?)),
+        ("getPlain", h!(vm, a, atom_get(vm, a[0], a[1])?)),
+        ("set", h!(vm, a, { atom_set(vm, a[0], a[1], a[2] as u64)?; 0 })),
+        ("lazySet", h!(vm, a, { atom_set(vm, a[0], a[1], a[2] as u64)?; 0 })),
+        ("setRelease", h!(vm, a, { atom_set(vm, a[0], a[1], a[2] as u64)?; 0 })),
+        ("getAndSet", h!(vm, a, atom_set(vm, a[0], a[1], a[2] as u64)?)),
+        ("compareAndSet", h!(vm, a, { if atom_get(vm, a[0], a[1])? == a[2] as u64 { atom_set(vm, a[0], a[1], a[3] as u64)?; 1 } else { 0 } })),
+        ("weakCompareAndSet", h!(vm, a, { if atom_get(vm, a[0], a[1])? == a[2] as u64 { atom_set(vm, a[0], a[1], a[3] as u64)?; 1 } else { 0 } })),
+    ]);
+    vm.reg("Ljava/util/concurrent/atomic/AtomicIntegerArray;", &[
+        ("<init>", h!(vm, a, { atom_init(vm, a[0], a[1], "[I")?; 0 })),
+        ("length", h!(vm, a, { let x = atom_arr(vm, a[0])?; vm.arr(x)?.len() as u64 })),
+        ("get", h!(vm, a, atom_get(vm, a[0], a[1])? as u32 as u64)),
+        ("set", h!(vm, a, { atom_set(vm, a[0], a[1], a[2] as i32 as i64 as u64)?; 0 })),
+        ("lazySet", h!(vm, a, { atom_set(vm, a[0], a[1], a[2] as i32 as i64 as u64)?; 0 })),
+        ("getAndSet", h!(vm, a, atom_set(vm, a[0], a[1], a[2] as i32 as i64 as u64)? as u32 as u64)),
+        ("compareAndSet", h!(vm, a, { if atom_get(vm, a[0], a[1])? as u32 == a[2] { atom_set(vm, a[0], a[1], a[3] as i32 as i64 as u64)?; 1 } else { 0 } })),
+        ("getAndAdd", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i32; atom_set(vm, a[0], a[1], o.wrapping_add(a[2] as i32) as i64 as u64)?; o as u32 as u64 })),
+        ("addAndGet", h!(vm, a, { let n = (atom_get(vm, a[0], a[1])? as i32).wrapping_add(a[2] as i32); atom_set(vm, a[0], a[1], n as i64 as u64)?; n as u32 as u64 })),
+        ("getAndIncrement", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i32; atom_set(vm, a[0], a[1], o.wrapping_add(1) as i64 as u64)?; o as u32 as u64 })),
+        ("incrementAndGet", h!(vm, a, { let n = (atom_get(vm, a[0], a[1])? as i32).wrapping_add(1); atom_set(vm, a[0], a[1], n as i64 as u64)?; n as u32 as u64 })),
+        ("getAndDecrement", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i32; atom_set(vm, a[0], a[1], o.wrapping_sub(1) as i64 as u64)?; o as u32 as u64 })),
+        ("decrementAndGet", h!(vm, a, { let n = (atom_get(vm, a[0], a[1])? as i32).wrapping_sub(1); atom_set(vm, a[0], a[1], n as i64 as u64)?; n as u32 as u64 })),
+    ]);
+    vm.reg("Ljava/util/concurrent/atomic/AtomicLongArray;", &[
+        ("<init>", h!(vm, a, { atom_init(vm, a[0], a[1], "[J")?; 0 })),
+        ("length", h!(vm, a, { let x = atom_arr(vm, a[0])?; vm.arr(x)?.len() as u64 })),
+        ("get", h!(vm, a, atom_get(vm, a[0], a[1])?)),
+        ("set", h!(vm, a, { atom_set(vm, a[0], a[1], w(a, 2))?; 0 })),
+        ("lazySet", h!(vm, a, { atom_set(vm, a[0], a[1], w(a, 2))?; 0 })),
+        ("getAndSet", h!(vm, a, atom_set(vm, a[0], a[1], w(a, 2))?)),
+        ("compareAndSet", h!(vm, a, { if atom_get(vm, a[0], a[1])? == w(a, 2) { atom_set(vm, a[0], a[1], w(a, 4))?; 1 } else { 0 } })),
+        ("getAndAdd", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i64; atom_set(vm, a[0], a[1], o.wrapping_add(w(a, 2) as i64) as u64)?; o as u64 })),
+        ("addAndGet", h!(vm, a, { let n = (atom_get(vm, a[0], a[1])? as i64).wrapping_add(w(a, 2) as i64); atom_set(vm, a[0], a[1], n as u64)?; n as u64 })),
+        ("incrementAndGet", h!(vm, a, { let n = (atom_get(vm, a[0], a[1])? as i64).wrapping_add(1); atom_set(vm, a[0], a[1], n as u64)?; n as u64 })),
+        ("getAndIncrement", h!(vm, a, { let o = atom_get(vm, a[0], a[1])? as i64; atom_set(vm, a[0], a[1], o.wrapping_add(1) as u64)?; o as u64 })),
+    ]);
+}

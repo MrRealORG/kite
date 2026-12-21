@@ -217,7 +217,7 @@ fn find_method(vm: &mut Vm, c: Cid, name: &str, ps: &[String], public_only: bool
         let key = format!("{}.{name}(", vm.cname(c));
         if vm.hosts.keys().any(|k| k.starts_with(&key) || k == &format!("{}.{name}", vm.cname(c))) {
             let desc = format!("({})V", ps.concat());
-            return Ok(Some(method_obj(vm, c, name, &desc, 1)?));
+            return Ok(Some(method_obj(vm, c, name, &desc, 1 | FW_SHIM)?));
         }
     }
     Ok(None)
@@ -228,6 +228,8 @@ fn mr(vm: &mut Vm, r: Ref) -> VR<(Cid, String, String, u32)> {
         None => Err(vm.npe("Method")),
     }
 }
+/// Marks a reflective handle onto a framework shim whose static-ness and return type are unknown.
+const FW_SHIM: u32 = 0x1000_0000;
 fn invoke(vm: &mut Vm, m: Ref, obj: Ref, args: Ref) -> VR<u64> {
     let (c, name, desc, flags) = mr(vm, m)?;
     let ps = params(&desc);
@@ -249,6 +251,11 @@ fn invoke(vm: &mut Vm, m: Ref, obj: Ref, args: Ref) -> VR<u64> {
         let o = vm.alloc_n(c, nat)?;
         vm.vcall(o, "<init>", &desc, &words).map_err(|e| wrap(vm, e))?;
         return Ok(o as u64);
+    } else if flags & FW_SHIM != 0 {
+        // Static when no receiver is given; an object result is passed through as-is.
+        let cls = vm.cname(c).to_string();
+        let r = if obj == 0 { vm.scall(&cls, &name, &desc, &words) } else { vm.vcall(obj, &name, &desc, &words) }.map_err(|e| wrap(vm, e))?;
+        return Ok(if r != 0 && r <= u32::MAX as u64 && vm.cls_of(r as Ref).is_some() { r } else { 0 });
     } else if flags & 8 != 0 {
         let cls = vm.cname(c).to_string();
         vm.scall(&cls, &name, &desc, &words).map_err(|e| wrap(vm, e))?

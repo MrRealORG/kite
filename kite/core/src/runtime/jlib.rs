@@ -1370,6 +1370,10 @@ pub fn register(vm: &mut Vm) {
         ("getId", h!(vm, a, vm.xget(a[0], "tid") + 1)),
         ("getName", h!(vm, a, { let n = vm.xget(a[0], "name"); if n != 0 { n } else { vm.intern("main")? as u64 } })),
         ("setName", h!(vm, a, { vm.xset(a[0], "name", a[1] as u64); 0 })),
+        ("setDaemon", h!(vm, a, { vm.xset(a[0], "daemon", a[1] as u64 & 1); 0 })),
+        ("isDaemon", h!(vm, a, vm.xget(a[0], "daemon") & 1)),
+        ("setPriority", h!(vm, a, { vm.xset(a[0], "priority", a[1] as u64); 0 })),
+        ("getPriority", h!(vm, a, { let p = vm.xget(a[0], "priority"); if p == 0 { 5 } else { p } })),
         ("getStackTrace", h!(vm, a, vm.ref_array("[Ljava/lang/StackTraceElement;", vec![])? as u64)),
         ("getContextClassLoader", h!(vm, a, vm.alloc("Ljava/lang/ClassLoader;")? as u64)),
         ("setUncaughtExceptionHandler", h!(vm, a, 0)),
@@ -1537,6 +1541,7 @@ pub fn register(vm: &mut Vm) {
     register_collections(vm);
     super::jlib2::register(vm);
     super::jtime::register(vm);
+    super::jlib2::register_atomic_arrays(vm);
     register_nav(vm);
 }
 pub fn radix(v: i64, r: u32) -> String {

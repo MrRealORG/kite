@@ -448,6 +448,7 @@ pub fn register(vm: &mut Vm) {
                 "keyguard" => "Landroid/app/KeyguardManager;",
                 "uimode" => "Landroid/app/UiModeManager;",
                 "jobscheduler" => "Landroid/app/job/JobScheduler;",
+                "accessibility" => "Landroid/view/accessibility/AccessibilityManager;",
                 "display" => "Landroid/hardware/display/DisplayManager;",
                 _ => "Ljava/lang/Object;",
             };
@@ -780,6 +781,7 @@ pub fn register(vm: &mut Vm) {
     ]);
     // Handler / Looper / Message
     vm.reg("Landroid/os/Handler;", &[
+        ("createAsync", h!(vm, a, { let r = vm.alloc("Landroid/os/Handler;")?; if a.len() > 1 && a[1] != 0 { vm.xset(r, "cb", a[1] as u64); } r as u64 })),
         ("<init>", h!(vm, a, { for &x in &a[1..] { if x != 0 && vm.class_name_of(x) != "Landroid/os/Looper;" { vm.xset(a[0], "cb", x as u64); } } 0 })),
         ("post", h!(vm, a, { add_task(vm, TaskKind::Run(a[1]), 0, None, a[0]); 1 })),
         ("postDelayed", h!(vm, a, { add_task(vm, TaskKind::Run(a[1]), w(a, 2), None, a[0]); 1 })),
@@ -1182,6 +1184,20 @@ pub fn register(vm: &mut Vm) {
     vm.reg("Landroid/app/NotificationManager;", &[("notify", h!(vm, a, { toast(vm, "Notification"); 0 })), ("cancel", h!(vm, a, 0)), ("cancelAll", h!(vm, a, 0)), ("createNotificationChannel", h!(vm, a, 0)), ("areNotificationsEnabled", h!(vm, a, 1)), ("getNotificationChannel", h!(vm, a, 0)), ("getNotificationChannels", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)), ("deleteNotificationChannel", h!(vm, a, 0)), ("createNotificationChannelGroup", h!(vm, a, 0)), ("getActiveNotifications", h!(vm, a, vm.new_array("[Landroid/service/notification/StatusBarNotification;", 0)? as u64))]);
     vm.reg("Landroid/os/PowerManager;", &[("newWakeLock", h!(vm, a, vm.alloc("Landroid/os/PowerManager$WakeLock;")? as u64)), ("isScreenOn", h!(vm, a, 1)), ("isInteractive", h!(vm, a, 1)), ("isPowerSaveMode", h!(vm, a, 0))]);
     vm.reg("Landroid/os/PowerManager$WakeLock;", &[("acquire", h!(vm, a, 0)), ("release", h!(vm, a, 0)), ("isHeld", h!(vm, a, 0)), ("setReferenceCounted", h!(vm, a, 0))]);
+    // No accessibility services run in KITE.
+    vm.reg("Landroid/view/accessibility/AccessibilityManager;", &[
+        ("isEnabled", h!(vm, a, 0)),
+        ("isTouchExplorationEnabled", h!(vm, a, 0)),
+        ("getEnabledAccessibilityServiceList", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)),
+        ("getInstalledAccessibilityServiceList", h!(vm, a, vm.alloc("Ljava/util/ArrayList;")? as u64)),
+        ("addAccessibilityStateChangeListener", h!(vm, a, 1)),
+        ("removeAccessibilityStateChangeListener", h!(vm, a, 1)),
+        ("addTouchExplorationStateChangeListener", h!(vm, a, 1)),
+        ("removeTouchExplorationStateChangeListener", h!(vm, a, 1)),
+        ("getRecommendedTimeoutMillis", h!(vm, a, a[1] as u64)),
+        ("interrupt", h!(vm, a, 0)),
+        ("sendAccessibilityEvent", h!(vm, a, 0)),
+    ]);
     // Background jobs never run in KITE; scheduling succeeds and nothing is pending.
     vm.reg("Landroid/app/job/JobScheduler;", &[
         ("schedule", h!(vm, a, 1)),

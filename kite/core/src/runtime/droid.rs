@@ -100,6 +100,8 @@ pub struct Act {
     pub finished: bool,
     pub decor: Ref,
     pub fullscreen: bool,
+    /// Set once the window is shown after onResume; views report attached only then.
+    pub attached: bool,
 }
 #[derive(Clone)]
 pub enum TaskKind {
@@ -445,14 +447,76 @@ pub fn add_child(vm: &mut Vm, parent: Ref, child: Ref, index: i32) -> VR<()> {
         p.children.insert(index as usize, child)
     }
     p.dirty = true;
+    if is_attached(vm, parent) {
+        dispatch_attach(vm, child, true)?;
+    }
     Ok(())
 }
 pub fn remove_child(vm: &mut Vm, parent: Ref, child: Ref) -> VR<()> {
+    let was = st(vm).views.get(&parent).is_some_and(|p| p.children.contains(&child)) && is_attached(vm, parent);
     v(vm, parent)?.children.retain(|c| *c != child);
     if let Some(c) = st(vm).views.get_mut(&child) {
         c.parent = 0
     }
+    if was {
+        dispatch_attach(vm, child, false)?;
+    }
     Ok(())
+}
+/// True when the view's top ancestor is the decor of a shown activity window.
+pub fn is_attached(vm: &mut Vm, view: Ref) -> bool {
+    let mut cur = view;
+    for _ in 0..512 {
+        let Some(p) = st(vm).views.get(&cur).map(|x| x.parent) else { return false };
+        if p == 0 {
+            return st(vm).acts.iter().any(|a| a.decor == cur && a.attached && !a.finished);
+        }
+        cur = p;
+    }
+    false
+}
+/// Deliver onAttachedToWindow / onDetachedFromWindow and attach-state listeners to a subtree, parents first.
+pub fn dispatch_attach(vm: &mut Vm, root: Ref, attach: bool) -> VR<()> {
+    let mut order = vec![];
+    let mut stack = vec![root];
+    while let Some(r) = stack.pop() {
+        if order.len() > 20000 {
+            break;
+        }
+        order.push(r);
+        if let Some(x) = st(vm).views.get(&r) {
+            stack.extend(x.children.iter().rev().copied());
+        }
+    }
+    for r in order {
+        let (m, l) = if attach { ("onAttachedToWindow", "onViewAttachedToWindow") } else { ("onDetachedFromWindow", "onViewDetachedFromWindow") };
+        // Attach callbacks run against a partly emulated window; an exception in one
+        // view's callback is logged and does not stop the app or the remaining views.
+        attach_call(vm, |vm| vm.vcall(r, m, "()V", &[]).map(|_| ()))?;
+        let list = vm.xget(r, "__attach_listeners") as Ref;
+        if list != 0 {
+            let ls = super::jlib::list(vm, list)?.clone();
+            for li in ls {
+                if li != 0 {
+                    attach_call(vm, |vm| vm.vcall(li, l, "(Landroid/view/View;)V", &[r]).map(|_| ()))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+fn attach_call(vm: &mut Vm, f: impl FnOnce(&mut Vm) -> VR<()>) -> VR<()> {
+    match f(vm) {
+        Err(super::vm::Ex::Throw(t)) => {
+            let msg = vm.describe(t);
+            let d = st(vm);
+            if d.log.len() < 500 {
+                d.log.push(format!("KITE: attach callback threw {msg}"));
+            }
+            Ok(())
+        }
+        r => r,
+    }
 }
 pub fn find_view(vm: &mut Vm, root: Ref, id: i32) -> Ref {
     let mut stack = vec![root];
@@ -596,7 +660,7 @@ pub fn launch(vm: &mut Vm, class: &str, intent: Ref, req: i32) -> VR<()> {
         let prev = a.obj;
         guard(vm, |vm| vm.vcall(prev, "onPause", "()V", &[]))?;
     }
-    st(vm).acts.push(Act { obj, root: 0, class: class.into(), req, result: (0, 0), menu: 0, title: String::new(), finished: false, decor: 0, fullscreen: false });
+    st(vm).acts.push(Act { obj, root: 0, class: class.into(), req, result: (0, 0), menu: 0, title: String::new(), finished: false, decor: 0, fullscreen: false, attached: false });
     let (n, d) = (vm.sym("<init>"), vm.sym("()V"));
     if let Some(m) = vm.find_method(c, n, d) {
         if vm.methods[m as usize].code.is_some() {
@@ -612,6 +676,11 @@ pub fn launch(vm: &mut Vm, class: &str, intent: Ref, req: i32) -> VR<()> {
         let desc = if m == "onPostCreate" { "(Landroid/os/Bundle;)V" } else { "()V" };
         let args: &[u32] = if m == "onPostCreate" { &[0] } else { &[] };
         guard(vm, |vm| vm.vcall(obj, m, desc, args))?;
+    }
+    if let Some(i) = act_of(vm, obj) {
+        let decor = super::views::ensure_decor(vm, i)?;
+        st(vm).acts[i].attached = true;
+        guard(vm, |vm| dispatch_attach(vm, decor, true))?;
     }
     guard(vm, |vm| vm.vcall(obj, "onWindowFocusChanged", "(Z)V", &[1]))?;
     super::views::build_menu(vm, obj)?;
