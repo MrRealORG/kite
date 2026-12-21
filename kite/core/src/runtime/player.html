@@ -80,6 +80,8 @@
       align-self: center;
       justify-self: center;
     }
+    main > div:has(canvas){padding:8px;color:white}
+    main > div canvas{max-height:calc(100dvh - 110px);width:auto;min-height:0}
     main:has(canvas) {
       background: #10192e;
       overflow: hidden;
@@ -316,7 +318,17 @@
     function paint(c, ops) {
       if (ops[0]?.[0] === "mesh") return mesh(c, ops[0]);
       const ctx = c.getContext("2d");
+      ctx.clearRect(0,0,c.width,c.height);
       for (const [name, color, [a, b, d, e], text, size] of ops) {
+        if (name==="path"){
+          ctx.beginPath();ctx.strokeStyle=color;ctx.lineCap="round";ctx.lineJoin="round";ctx.lineWidth=Math.max(1,Math.min(size,200));
+          for (const [op,...p] of text){
+            if(op==="moveTo")ctx.moveTo(...p);
+            if(op==="lineTo")ctx.lineTo(...p);
+            if(op==="quadTo")ctx.quadraticCurveTo(...p);
+          }
+          ctx.stroke();continue;
+        }
         ctx.fillStyle = color;
         ctx.strokeStyle = color;
         if (name === "drawColor") ctx.fillRect(0, 0, 480, 760);
@@ -355,8 +367,12 @@
         if (!v || v.hidden) return document.createComment("hidden");
         if (v.kind === "Canvas") {
           const c = canvasView();
-          paint(c, state.draw);
+          if(/^#[a-f0-9]{6}$/i.test(v.bg))c.style.backgroundColor=v.bg;paint(c, state.draw);
           return c;
+        }
+        if(v.kind==="SeekBar"){
+          const input=document.createElement("input");input.type="range";input.value=v.label||0;
+          input.setAttribute("aria-label","Progress");input.onchange=()=>send("progress/"+key+"/"+input.value);return input;
         }
         const button = v.kind === "Button" || v.listener || v.handler;
         const node = document.createElement(
@@ -450,6 +466,7 @@
         send("key/" + keys[k]);
       }
     };
+    window.onkeyup=e=>{if([19,20,21,22].includes(keys[e.key]) && root.querySelector("div canvas")) send("neutral")};
     document.onvisibilitychange = () =>
       send(document.hidden ? "pause" : "resume");
     try {

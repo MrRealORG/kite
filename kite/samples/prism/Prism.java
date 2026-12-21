@@ -12,6 +12,7 @@ public class Prism extends Activity implements GLSurfaceView.Renderer {
     int angle;
     volatile int step=5;
     FloatBuffer vertices;
+    ShortBuffer indices;
 
     public void onCreate(android.os.Bundle b) {
         super.onCreate(b);
@@ -57,6 +58,10 @@ public class Prism extends Activity implements GLSurfaceView.Renderer {
         vertices=ByteBuffer.allocateDirect(points.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         vertices.put(points);
         vertices.position(0);
+        short[] order=new short[96];
+        for(int i=0;i<96;i++) order[i]=(short)i;
+        indices=ByteBuffer.allocateDirect(192).order(ByteOrder.nativeOrder()).asShortBuffer();
+        indices.put(order);
         gl.glEnable(GL10.GL_DEPTH_TEST);
         gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
     }
@@ -82,7 +87,8 @@ public class Prism extends Activity implements GLSurfaceView.Renderer {
             if(i<8) gl.glColor4f(.39f+v*.5f,.8f+v*.2f,1,1);
             else if(i<24) gl.glColor4f(.08f+v*.38f,.23f+v*.58f,1,1);
             else gl.glColor4f(.26f+v*.49f,.08f+v*.14f,.56f+v*.44f,1);
-            gl.glDrawArrays(GL10.GL_TRIANGLES,i*3,3);
+            indices.position(i*3);
+            gl.glDrawElements(GL10.GL_TRIANGLES,3,GL10.GL_UNSIGNED_SHORT,indices);
         }
     }
     public boolean onKeyDown(int code, android.view.KeyEvent e){

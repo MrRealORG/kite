@@ -4,14 +4,17 @@ use serde_json::{json, Value};
 #[derive(Default)]
 pub struct Object {
     pub position: usize,
+    path: Vec<Value>,
+    extras: HashMap<String, i32>,
+    pub class: String,
+    pub upper: HashMap<u16, i32>,
     runnable: i32,
-    class: String,
     pub fields: HashMap<u16, i32>,
     pub array: Vec<i32>,
     text: String,
     view: Option<View>,
     color: i32,
-    size: i32,
+    pub size: i32,
 }
 #[derive(Serialize, Default)]
 struct View {
@@ -46,8 +49,23 @@ pub struct State {
     class: String,
     package: String,
     heap: Vec<Object>,
-    root: i32,
-    activity: i32,
+    pub initialized: std::collections::HashSet<usize>,
+    pub root: i32,
+    pub activity: i32,
+    pub high: i32,
+    pub upper: HashMap<u16, i32>,
+    pub custom: Vec<(i32, String)>,
+    pub sensor_data: i32,
+    sensor: i32,
+    listener: i32,
+    target: Option<String>,
+    entry: String,
+    down: [i32; 2],
+    fling: i32,
+    callback: i32,
+    tilt: [i32; 2],
+    timer: Option<(i32, std::time::Instant)>,
+    textprefs: HashMap<String, String>,
     canvas: i32,
     touch: i32,
     coords: [i32; 3],
@@ -95,10 +113,25 @@ impl State {
             gl: Default::default(),
             libraries: Default::default(),
             package,
-            class,
+            class: class.clone(),
             heap: vec![Object::default()],
+            initialized: Default::default(),
+            high: 0,
+            upper: HashMap::new(),
+            custom: vec![],
+            sensor_data: 0,
+            sensor: 0,
+            listener: 0,
             root: 0,
             activity: 0,
+            entry: class.clone(),
+            target: None,
+            down: [0; 2],
+            fling: 0,
+            callback: 0,
+            tilt: [0; 2],
+            timer: None,
+            textprefs: HashMap::new(),
             canvas: 0,
             touch: 0,
             coords: [0; 3],
@@ -203,6 +236,18 @@ impl State {
         v.children.push(y);
         Ok(())
     }
+    pub fn result64(&mut self, v: i64) -> i32 {
+        self.high = (v >> 32) as i32;
+        v as i32
+    }
+    pub fn layout(&self, y: i32) -> bool {
+        self.table
+            .get(&(y as u32))
+            .is_some_and(|s| s.starts_with("res/"))
+    }
+    pub fn create_layout(&mut self, y: i32) -> R<i32> {
+        self.inflate(y)
+    }
     fn inflate(&mut self, id: i32) -> R<i32> {
         let name = self.resource(id)?;
         self.fuel = self
@@ -219,7 +264,14 @@ impl State {
         }
         let mut stack = vec![];
         for (d, kind, attrs) in tags {
-            let k = self.alloc(&kind)?;
+            let k = if kind.contains('.') {
+                let cls = format!("L{};", kind.replace('.', "/"));
+                let k = self.alloc(&cls)?;
+                self.custom.push((k, cls));
+                k
+            } else {
+                self.alloc(&kind)?
+            };
             let value = |key: &str| {
                 attrs
                     .get(key)
@@ -258,6 +310,15 @@ impl State {
     }
     pub fn start(&mut self, p: &Program) -> R<()> {
         p.initialize(self);
+        self.launch(p, self.entry.clone(), 0)
+    }
+    fn launch(&mut self, p: &Program, target: String, depth: usize) -> R<()> {
+        if depth >= 4 {
+            return Err("Activity redirect limit".into());
+        }
+        self.root = 0;
+        self.class = target;
+        let first = self.heap.len();
         let class = self.class.clone();
         let a = self.alloc(&class)?;
         self.activity = a;
@@ -266,14 +327,34 @@ impl State {
         p.named(self, &class, "<clinit>", &[])?;
         p.named(self, &class, "<init>", &[a])?
             .ok_or("Unsupported activity constructor. KITE needs a simple Android Activity.")?;
-        p.named(self, &class, "onCreate", &[a, 0])?
-            .ok_or("No supported onCreate method")?;
+        p.named(self, &class, "onCreate", &[a, 0])?;
         for method in ["onStart", "onResume"] {
             p.named(self, &class, method, &[a])?;
+        }
+        if let Some(next) = self.target.take() {
+            return self.launch(p, next, depth + 1);
         }
         if self.root == 0 {
             return Err("The app created no supported content view.".into());
         }
+        let nested = self.heap[first..]
+            .iter()
+            .filter_map(|o| o.view.as_ref().map(|v| (v.key, o.class.clone())))
+            .collect::<Vec<_>>();
+        for (k, cls) in nested {
+            if k != self.root && cls.starts_with('L') && cls.ends_with(';') {
+                p.named(self, &cls, "onMeasure", &[k, 0x400001e0, 0x400002f8])?;
+                p.named(self, &cls, "onSizeChanged", &[k, 480, 760, 0, 0])?;
+            }
+        }
+        let cls = self.obj(self.root)?.class.clone();
+        p.named(
+            self,
+            &cls,
+            "onMeasure",
+            &[self.root, 0x400001e0, 0x400002f8],
+        )?;
+        p.named(self, &cls, "onSizeChanged", &[self.root, 480, 760, 0, 0])?;
         self.paint(p)?;
         Ok(())
     }
@@ -282,6 +363,34 @@ impl State {
         let class = self.obj(root)?.class.clone();
         self.draw.clear();
         self.again = false;
+        if self.callback != 0 {
+            let k = std::mem::take(&mut self.callback);
+            let cls = self.obj(k)?.class.clone();
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i64;
+            p.named(self, &cls, "doFrame", &[k, t as i32, (t >> 32) as i32])?;
+            self.again |= self.callback != 0;
+        }
+        if self.listener != 0 {
+            let cls = self.obj(self.listener)?.class.clone();
+            let [x, y] = self.tilt;
+            self.object(self.sensor_data)?.array[..2].copy_from_slice(&[x, y]);
+            p.named(self, &cls, "onSensorChanged", &[self.listener, self.sensor])?
+                .ok_or("Missing sensor callback")?;
+        }
+        if let Some((k, t)) = self.timer {
+            let cls = self.obj(k)?.class.clone();
+            if let Some(left) = t.checked_duration_since(std::time::Instant::now()) {
+                let ms = left.as_millis() as i32;
+                p.named(self, &cls, "onTick", &[k, ms, 0])?;
+                self.again = true
+            } else {
+                self.timer = None;
+                p.named(self, &cls, "onFinish", &[k])?;
+            }
+        }
         if self.gl.renderer != 0 {
             let renderer = self.gl.renderer;
             let cls = self.obj(renderer)?.class.clone();
@@ -307,6 +416,18 @@ impl State {
             .is_some()
         {
             self.view(root)?.kind = "Canvas".into()
+        }
+        let mut queue = self.view(root)?.children.clone();
+        while let Some(id) = queue.pop() {
+            let cls = self.obj(id)?.class.clone();
+            if cls.starts_with('L')
+                && cls.ends_with(';')
+                && p.named(self, &cls, "onDraw", &[id, self.canvas])?.is_some()
+            {
+                self.view(id)?.kind = "Canvas".into();
+                break;
+            }
+            queue.extend_from_slice(&self.view(id)?.children)
         }
         let v = self.view(root)?;
         if !matches!(
@@ -342,9 +463,21 @@ impl State {
                 end = end.max(k + 1)
             }
         };
+        keep(self.fling);
+        keep(self.callback);
+        keep(self.sensor);
+        keep(self.sensor_data);
+        keep(self.listener);
+        if let Some((id, _)) = self.timer {
+            keep(id)
+        }
         keep(self.gl.renderer);
         keep(self.gl.handle);
         for obj in &self.heap {
+            keep(obj.runnable);
+            for i in obj.extras.values() {
+                keep(*i)
+            }
             for i in obj.fields.values().chain(&obj.array) {
                 keep(*i)
             }
@@ -383,8 +516,20 @@ impl State {
             "state" => (),
             "restore" => {
                 let data = decode(args.next().unwrap_or(""))?;
-                let prefs: HashMap<String, i32> =
+                let all: HashMap<String, Value> =
                     serde_json::from_str(&data).map_err(|_| "Invalid preferences")?;
+                let mut prefs = HashMap::new();
+                let mut text = HashMap::new();
+                for (k, v) in all {
+                    if let Some(s) = v.as_str() {
+                        text.insert(k, s.to_owned());
+                    } else if let Some(n) = v.as_i64() {
+                        prefs.insert(k, n as i32);
+                    }
+                }
+                if text.len() > 64 {
+                    return Err("Preference limit".into());
+                }
                 if prefs.len() > 100 {
                     return Err("Preference limit".into());
                 }
@@ -392,12 +537,13 @@ impl State {
                     self.table.clone(),
                     self.layouts.clone(),
                     self.package.clone(),
-                    self.class.clone(),
+                    self.entry.clone(),
                 );
                 new.libraries = self.libraries.reset();
                 new.internet = self.internet;
                 new.consent = self.consent;
                 new.prefs = prefs;
+                new.textprefs = text;
                 new.start(p)?;
                 *self = new;
             }
@@ -433,7 +579,11 @@ impl State {
                 if !self.jobs.is_empty() {
                     return Err("Too many callbacks".into());
                 }
-                self.paint(p)?
+                if let Some(next) = self.target.take() {
+                    self.launch(p, next, 0)?
+                } else {
+                    self.paint(p)?
+                }
             }
             "edit" => {
                 let key = number()?;
@@ -441,19 +591,75 @@ impl State {
                 if s.len() > 1024 || self.view(key)?.kind != "EditText" {
                     return Err("Invalid text field".into());
                 }
-                self.view(key)?.label = s;
+                self.view(key)?.label = s.clone();
+                let watcher = self.obj(key)?.runnable;
+                if watcher != 0 {
+                    let cls = self.obj(watcher)?.class.clone();
+                    let text = self.string(&s)?;
+                    p.named(
+                        self,
+                        &cls,
+                        "onTextChanged",
+                        &[watcher, text, 0, 0, s.encode_utf16().count() as i32],
+                    )?;
+                }
+            }
+            "progress" => {
+                let key = number()?;
+                let val = number()?.clamp(0, 100);
+                if self.view(key)?.kind != "SeekBar" {
+                    return Err("Expected SeekBar".into());
+                }
+                let id = self.obj(key)?.runnable;
+                let cls = self.obj(id)?.class.clone();
+                self.object(key)?.position = val as usize;
+                self.view(key)?.label = val.to_string();
+                p.named(self, &cls, "onProgressChanged", &[id, key, val, 1])?;
             }
             "key" => {
                 let code = number()?;
+                if self.listener != 0 {
+                    let (x, y): (f32, f32) = match code {
+                        19 => (0., -4.),
+                        20 => (0., 4.),
+                        21 => (4., 0.),
+                        22 => (-4., 0.),
+                        _ => (0., 0.),
+                    };
+                    self.tilt = [x.to_bits() as i32, y.to_bits() as i32]
+                }
+
                 let class = self.class.clone();
                 p.named(self, &class, "onKeyDown", &[self.activity, code, 0])?;
                 self.paint(p)?
             }
+            "neutral" => {
+                self.tilt = [0; 2];
+                self.paint(p)?
+            }
             "touch" => {
+                self.tilt = [0; 2];
                 self.coords = [number()?, number()?, number()?];
                 let class = self.obj(self.root)?.class.clone();
-                if p.named(self, &class, "onTouchEvent", &[self.root, self.touch])?
+                if self.coords[0] == 0 {
+                    self.down = [self.coords[1], self.coords[2]]
+                }
+                if self.fling != 0 && self.coords[0] == 1 {
+                    let [_, x, y] = self.coords;
+                    let vx = (x.wrapping_sub(self.down[0]) as f32 * 6.).to_bits() as i32;
+                    let vy = (y.wrapping_sub(self.down[1]) as f32 * 6.).to_bits() as i32;
+                    let cls = self.obj(self.fling)?.class.clone();
+                    p.named(
+                        self,
+                        &cls,
+                        "onFling",
+                        &[self.fling, self.touch, self.touch, vx, vy],
+                    )?;
+                }
+                if p.named(self, &class, "dispatchTouchEvent", &[self.root, self.touch])?
                     .is_none()
+                    && p.named(self, &class, "onTouchEvent", &[self.root, self.touch])?
+                        .is_none()
                 {
                     let c = self.class.clone();
                     p.named(self, &c, "onTouchEvent", &[self.activity, self.touch])?;
@@ -487,7 +693,11 @@ impl State {
         if views.len() > 512 {
             return Err("Too many views".into());
         }
-        serde_json::to_vec(&json!({"toast":self.toast,"views":views,"root":self.root,"draw":self.draw,"frame":self.again,"beep":self.beep,"prefs":self.prefs})).map_err(|e|e.to_string())
+        let mut saved = json!(self.prefs);
+        for (k, v) in &self.textprefs {
+            saved[k] = json!(v)
+        }
+        serde_json::to_vec(&json!({"toast":self.toast,"views":views,"root":self.root,"draw":self.draw,"frame":self.again,"beep":self.beep,"prefs":saved})).map_err(|e|e.to_string())
     }
     pub fn host(&mut self, class: &str, name: &str, shorty: &str, args: &[i32]) -> R<i32> {
         let arg = |i: usize| args.get(i).copied().unwrap_or(0);
@@ -495,7 +705,8 @@ impl State {
         if class == "Ljavax/microedition/khronos/opengles/GL10;" {
             return super::gl::call(self, name, args);
         }
-        if !class.starts_with("Landroid/")
+        if !matches!(name, "resolveSizeAndState" | "requestWindowFeature")
+            && !class.starts_with("Landroid/")
             && !class.starts_with("Ljava/")
             && class != self.class
             && !self.heap.get(x as usize).is_some_and(|o| o.class == class)
@@ -503,6 +714,591 @@ impl State {
             return Err(format!("Unsupported dependency {class}.{name}"));
         }
         Ok(match name {
+            "<init>" if class == "Landroid/content/Intent;" && args.len() == 3 && z != 0 => {
+                let s = self.text(z)?;
+                if s.starts_with('L') && s.ends_with(';') {
+                    self.object(x)?.text = s
+                }
+                0
+            }
+            "startActivity" => {
+                let target = self.text(y)?;
+                if !target.starts_with('L') || !target.ends_with(';') {
+                    return Err("External activity unavailable".into());
+                }
+                self.target = Some(target);
+                0
+            }
+            "getPackageManager" => self.alloc("Landroid/content/pm/PackageManager;")?,
+            "queryIntentActivities" => self.alloc("Ljava/util/ArrayList;")?,
+            "getMetrics"
+            | "getRealMetrics"
+            | "setAdapter"
+            | "setOnItemClickListener"
+            | "setOnItemLongClickListener"
+            | "addAction"
+            | "addDataScheme"
+            | "registerReceiver"
+            | "setStroke"
+            | "setShape"
+            | "setDivider"
+            | "setDividerHeight"
+            | "setOnScrollChangeListener"
+            | "setOnCheckedChangeListener"
+            | "setOnLongClickListener"
+            | "setOnItemSelectedListener"
+            | "setButtonDrawable" => 0,
+            "create" if class == "Landroid/graphics/Typeface;" => self.alloc(class)?,
+            "isPlaying" if class.starts_with("Landroid/media/") => 0,
+            "<init>" if class == "Ljava/lang/Enum;" => {
+                let s = self.text(y)?;
+                let o = self.object(x)?;
+                o.text = s;
+                o.color = z;
+                0
+            }
+            "ordinal" => self.obj(x)?.color,
+            "isInEditMode" => 0,
+            "getTag" => self.obj(x)?.runnable,
+            "setTag" => {
+                self.object(x)?.runnable = y;
+                0
+            }
+
+            "set" if class.ends_with("List;") => {
+                let elem = self
+                    .object(x)?
+                    .array
+                    .get_mut(y as usize)
+                    .ok_or("List index")?;
+                std::mem::replace(elem, z)
+            }
+            "get" if class.ends_with("List;") => {
+                *self.obj(x)?.array.get(y as usize).ok_or("List index")?
+            }
+            "setFillViewport"
+            | "setVerticalGravity"
+            | "setHorizontalGravity"
+            | "setImportantForAccessibility"
+            | "setAdjustViewBounds"
+            | "notifyDataSetChanged"
+            | "setNestedScrollingEnabled"
+            | "setEnabledState"
+            | "setOverScrollMode"
+            | "setOrientationHint" => 0,
+            "obtainTypedArray" => {
+                let vals: Vec<String> = serde_json::from_str(&self.resource(y)?)
+                    .map_err(|_| "Unsupported typed array")?;
+                let id = self.alloc("Landroid/content/res/TypedArray;")?;
+                for v in vals {
+                    let s = resources::resolve(&self.table, &v);
+                    let n = i32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
+                    self.object(id)?.array.push(n)
+                }
+                id
+            }
+            "getColor" if class.ends_with("TypedArray;") => {
+                *self.obj(x)?.array.get(y as usize).unwrap_or(&z)
+            }
+            "recycle" if class.ends_with("TypedArray;") => 0,
+            "format" if class == "Ljava/lang/String;" && args.len() == 2 => {
+                let fmt = self.text(x)?;
+                let mut result = String::new();
+                let mut parts = fmt.split('%');
+                result.push_str(parts.next().unwrap_or(""));
+                for (i, part) in parts.enumerate() {
+                    let n = *self.obj(y)?.array.get(i).ok_or("String format arguments")?;
+                    let obj = self.obj(n)?;
+                    if let Some(s) = part.strip_prefix("02d") {
+                        result += &format!("{:02}{s}", obj.color)
+                    } else if let Some(s) = part.strip_prefix('d') {
+                        result += &format!("{}{s}", obj.color)
+                    } else if let Some(s) = part.strip_prefix('s') {
+                        result += &obj.text;
+                        result += s
+                    } else {
+                        return Err("Unsupported string format".into());
+                    }
+                    if result.len() > 4096 {
+                        return Err("Long formatted string".into());
+                    }
+                }
+                self.string(&result)?
+            }
+
+            "onTouchEvent" if class == "Landroid/view/GestureDetector;" => 1,
+            "dispatchTouchEvent" if class == "Landroid/view/View;" => 0,
+            "isNaN" if class == "Ljava/lang/Float;" => f32::from_bits(x as u32).is_nan() as i32,
+            "setImageDrawable" | "setImageResource" | "setTranslationY" | "setTranslationX"
+            | "setScaleType" | "setAlpha" | "setLayerType" | "setColorFilter"
+            | "setLineSpacing" => 0,
+            "getRingtone" if class == "Landroid/media/RingtoneManager;" => {
+                self.alloc("Landroid/media/Ringtone;")?
+            }
+            "newPlainText" if class == "Landroid/content/ClipData;" => y,
+            "setPrimaryClip" => {
+                self.clipboard = self.text(y)?;
+                self.toast = "Copied inside KITE only".into();
+                0
+            }
+
+            "get" if class == "Ljava/lang/ThreadLocal;" => self.obj(x)?.runnable,
+            "set" if class == "Ljava/lang/ThreadLocal;" => {
+                self.object(x)?.runnable = y;
+                0
+            }
+            "getBaseContext" | "from" if class.starts_with("Landroid/") || x == self.activity => {
+                self.alloc(class)?
+            }
+            "mutate" => x,
+            "setTint"
+            | "setLetterSpacing"
+            | "setIncludeFontPadding"
+            | "setSingleLine"
+            | "setMaxLines"
+            | "setMinHeight"
+            | "setMinWidth"
+            | "setCompoundDrawablesWithIntrinsicBounds"
+            | "setEllipsize"
+            | "setBackgroundResource"
+            | "setBackgroundTintList"
+            | "setTextIsSelectable"
+            | "setHorizontalScrollBarEnabled"
+            | "setVerticalScrollBarEnabled" => 0,
+            "getFontMetrics" => {
+                let m = self.alloc("Landroid/graphics/Paint$FontMetrics;")?;
+                self.object(m)?.size = self.obj(x)?.size;
+                m
+            }
+            "getColor" if args.len() == 1 => self.obj(x)?.color,
+            "measureText" => {
+                ((self.text(y)?.chars().count() as f32 * self.obj(x)?.size as f32 * 0.55).to_bits())
+                    as i32
+            }
+            "isSpaceChar" => char::from_u32(x as u32).is_some_and(char::is_whitespace) as i32,
+            "HSVToColor" => {
+                let hsv = &self.obj(*args.last().ok_or("HSV input")?)?.array;
+                if hsv.len() < 3 {
+                    return Err("HSV length".into());
+                }
+                let h = float(hsv[0]).rem_euclid(360.) / 60.;
+                let s = float(hsv[1]).clamp(0., 1.);
+                let v = float(hsv[2]).clamp(0., 1.);
+                let channel = |n: f32| {
+                    let k = (n + h) % 6.;
+                    (255. * v * (1. - s * k.min(4. - k).clamp(0., 1.))).round() as i32
+                };
+                ((if args.len() == 2 { x } else { 255 }) << 24)
+                    | (channel(5.) << 16)
+                    | (channel(3.) << 8)
+                    | channel(1.)
+            }
+            "getCanonicalName" if class == "Ljava/lang/Class;" => {
+                self.string(&self.text(x)?.replace('/', "."))?
+            }
+            "getMeasuredWidth" => 480,
+            "getMeasuredHeight" => 760,
+            "getSystemWindowInsetBottom"
+            | "getSystemWindowInsetTop"
+            | "getSystemWindowInsetLeft"
+            | "getSystemWindowInsetRight" => 0,
+
+            "getActionIndex" | "getPointerId" => 0,
+            "getPointerCount" => 1,
+            "isEmpty" if class.starts_with("Ljava/util/") => self.obj(x)?.array.is_empty() as i32,
+            "remove" if class.ends_with("List;") && shorty == "LI" => {
+                if y as usize >= self.obj(x)?.array.len() {
+                    return Err("List index".into());
+                }
+                self.object(x)?.array.remove(y as usize)
+            }
+            "put" | "get" | "remove" | "containsKey" | "containsValue"
+                if class.ends_with("Map;") =>
+            {
+                let key = match self.obj(y)?.class.as_str() {
+                    "Ljava/lang/Integer;" => format!("i{}", self.obj(y)?.color),
+                    "Ljava/lang/String;" => format!("s{}", self.text(y)?),
+                    _ => format!("o{y}"),
+                };
+                let obj = self.object(x)?;
+                match name {
+                    "containsKey" => obj.extras.contains_key(&key) as i32,
+                    "containsValue" => obj.extras.values().any(|&v| v == y) as i32,
+                    "put" => {
+                        if key.len() > 128 || obj.extras.len() > 256 {
+                            return Err("Map limit".into());
+                        }
+                        obj.extras.insert(key, z).unwrap_or(0)
+                    }
+                    "remove" => obj.extras.remove(&key).unwrap_or(0),
+                    _ => *obj.extras.get(&key).unwrap_or(&0),
+                }
+            }
+            "random" if class == "Ljava/lang/Math;" => {
+                let n = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .subsec_nanos();
+                self.result64(((n as f64 / 1e9 * 731.73).fract()).to_bits() as i64)
+            }
+            "setStrokeWidth" => {
+                self.object(x)?.size = float(y) as i32;
+                0
+            }
+            "reset" if class == "Landroid/graphics/Path;" => {
+                self.object(x)?.path.clear();
+                0
+            }
+            "moveTo" | "lineTo" | "quadTo" if class == "Landroid/graphics/Path;" => {
+                if self.obj(x)?.path.len() >= 1024 {
+                    return Err("Path limit".into());
+                }
+                let pt = if name == "quadTo" {
+                    json!([name, float(y), float(z), float(arg(3)), float(arg(4))])
+                } else {
+                    json!([name, float(y), float(z)])
+                };
+                self.object(x)?.path.push(pt);
+                0
+            }
+            "drawPath" => {
+                let p = &self.heap.get(y as usize).ok_or("Path index")?;
+                if self.draw.len() >= 256 {
+                    return Err("Path count".into());
+                }
+                self.fuel = self
+                    .fuel
+                    .checked_sub(p.path.len() * 4)
+                    .ok_or("Path budget")?;
+                let paint = self.obj(z)?;
+                self.draw
+                    .push(json!(["path", rgb(paint.color), [], p.path, paint.size]));
+                0
+            }
+            "argb" => (x << 24) | ((y & 255) << 16) | ((z & 255) << 8) | (arg(3) & 255),
+            "red" => (x >> 16) & 255,
+            "green" => (x >> 8) & 255,
+            "blue" => x & 255,
+            "round" if shorty == "IF" => (float(x) + 0.5).floor() as i32,
+            "getLastNonConfigurationInstance"
+            | "setStackTrace"
+            | "getActionBar"
+            | "onLayout"
+            | "onWindowFocusChanged" => 0,
+            "getDrawable" => self.alloc("Landroid/graphics/drawable/Drawable;")?,
+            "startsWith" => self.text(x)?.starts_with(&self.text(y)?) as i32,
+            "indexOf" if class == "Ljava/lang/String;" => {
+                let s = self.text(x)?;
+                let part = if shorty.starts_with("II") {
+                    char::from_u32(y as u32).unwrap_or('�').to_string()
+                } else {
+                    self.text(y)?
+                };
+                s.find(&part)
+                    .map_or(-1, |i| s[..i].encode_utf16().count() as i32)
+            }
+            "parse" if class == "Landroid/net/Uri;" => x,
+            "isWhitespace" if class == "Ljava/lang/Character;" => {
+                char::from_u32(x as u32).is_some_and(char::is_whitespace) as i32
+            }
+            "parseDouble" => {
+                let v = self.text(x)?.parse::<f64>().map_err(|_| "Invalid double")?;
+                self.result64(v.to_bits() as i64)
+            }
+            "valueOf" if class == "Ljava/lang/String;" && shorty == "LJ" => {
+                self.string(&(x as u32 as i64 | ((y as i64) << 32)).to_string())?
+            }
+
+            "setOnSeekBarChangeListener" => {
+                self.object(x)?.runnable = y;
+                0
+            }
+            "<init>" if class == "Landroid/view/GestureDetector;" => {
+                self.fling = z;
+                0
+            }
+            "getInstance" if class == "Landroid/view/Choreographer;" => self.alloc(class)?,
+            "postFrameCallback" => {
+                self.callback = y;
+                self.again = true;
+                0
+            }
+            "getDecorView" if self.root == 0 => {
+                let id = self.alloc("View")?;
+                self.view(id)?.bg = "#000000".into();
+                self.root = id;
+                id
+            }
+            "getStackTrace" => {
+                let id = self.alloc("[Ljava/lang/StackTraceElement;")?;
+                let el = self.alloc("Ljava/lang/StackTraceElement;")?;
+                self.object(id)?.array = vec![el; 8];
+                id
+            }
+            "getClassName" => self.string(&self.class.clone())?,
+            "getMethodName" => self.string("onCreate")?,
+            "getBoolean" | "putBoolean" | "getFloat" | "putFloat" | "getInt" | "putInt"
+                if class == "Landroid/os/Bundle;" =>
+            {
+                let key = self.text(y)?;
+                if name.starts_with("get") {
+                    *self.obj(x)?.extras.get(&key).unwrap_or(&z)
+                } else {
+                    if key.len() > 128 || self.obj(x)?.extras.len() > 128 {
+                        return Err("Bundle limit".into());
+                    }
+                    self.object(x)?.extras.insert(key, z);
+                    0
+                }
+            }
+            "<init>" if class == "Landroid/os/CountDownTimer;" => {
+                self.object(x)?.color = y;
+                0
+            }
+            "start" if class == "Landroid/os/CountDownTimer;" => {
+                self.timer = Some((
+                    x,
+                    std::time::Instant::now()
+                        + std::time::Duration::from_millis(
+                            self.obj(x)?.color.clamp(0, 86400000) as u64
+                        ),
+                ));
+                x
+            }
+            "cancel" if class == "Landroid/os/CountDownTimer;" => {
+                self.timer = None;
+                0
+            }
+            "setCornerRadius"
+            | "setBackground"
+            | "setBackgroundDrawable"
+            | "setTheme"
+            | "requestApplyInsets"
+            | "onSizeChanged"
+            | "setOnTouchListener"
+            | "setOnKeyListener"
+            | "setDrawingCacheEnabled"
+            | "setInputType" => 0,
+            "putString" if class.ends_with("SharedPreferences$Editor;") => {
+                let k = format!("{}:{}", self.text(x)?, self.text(y)?);
+                let v = self.text(z)?;
+                if self.textprefs.len() >= 64 || k.len() > 128 {
+                    return Err("String preference limit".into());
+                }
+                self.textprefs.insert(k, v);
+                x
+            }
+            "getString" if class.ends_with("SharedPreferences;") => {
+                let k = format!("{}:{}", self.text(x)?, self.text(y)?);
+                if let Some(s) = self.textprefs.get(&k).cloned() {
+                    self.string(&s)?
+                } else {
+                    z
+                }
+            }
+            "charAt" => self
+                .text(x)?
+                .encode_utf16()
+                .nth(y as usize)
+                .ok_or("String index")? as i32,
+            "iterator" if class.starts_with("Ljava/util/") || class == "Ljava/lang/Iterable;" => {
+                let id = self.alloc("Ljava/util/Iterator;")?;
+                self.object(id)?.runnable = x;
+                id
+            }
+            "hasNext" | "next" if class.ends_with("Iterator;") => {
+                let it = self.obj(x)?;
+                let a = &self.obj(it.runnable)?.array;
+                if name == "hasNext" {
+                    (it.position < a.len()) as i32
+                } else {
+                    let val = *a.get(it.position).ok_or("Iterator end")?;
+                    self.object(x)?.position += 1;
+                    val
+                }
+            }
+            "getCacheDir" | "getFilesDir" => self.string(if name == "getCacheDir" {
+                "/cache"
+            } else {
+                "/files"
+            })?,
+            "getPath" | "getAbsolutePath" if class == "Ljava/io/File;" => x,
+            "fill" if class == "Ljava/util/Arrays;" && args.len() == 4 => {
+                let range = self
+                    .object(x)?
+                    .array
+                    .get_mut(y as usize..z as usize)
+                    .ok_or("Array bounds")?;
+                range.fill(arg(3));
+                0
+            }
+            "copyOfRange" if class == "Ljava/util/Arrays;" => {
+                let a = self
+                    .obj(x)?
+                    .array
+                    .get(y as usize..z as usize)
+                    .ok_or("Array bounds")?
+                    .to_vec();
+                self.charge(a.len() * 4)?;
+                let id = self.alloc("array")?;
+                self.object(id)?.array = a;
+                id
+            }
+
+            "currentThread" => self.alloc("Ljava/lang/Thread;")?,
+            "setOnApplyWindowInsetsListener"
+            | "setStrokeJoin"
+            | "setStrokeCap"
+            | "setHapticFeedbackEnabled"
+            | "setDefaultValues"
+            | "setTextColorLink"
+            | "setSoundEffectsEnabled"
+            | "setOnFocusChangeListener"
+            | "setOnEditorActionListener" => 0,
+            "addTextChangedListener" => {
+                self.object(x)?.runnable = y;
+                0
+            }
+            "contains" if class == "Landroid/content/SharedPreferences;" => self
+                .prefs
+                .contains_key(&format!("{}:{}", self.text(x)?, self.text(y)?))
+                as i32,
+            "contains" | "indexOf" if class.starts_with("Ljava/util/") => {
+                let pos = self.obj(x)?.array.iter().position(|v| *v == y);
+                if name == "contains" {
+                    pos.is_some() as i32
+                } else {
+                    pos.map_or(-1, |v| v as i32)
+                }
+            }
+            "add" if class.starts_with("Ljava/util/") => {
+                self.charge(4)?;
+                self.object(x)?.array.push(y);
+                1
+            }
+            "get" if class.ends_with("List;") => {
+                *self.obj(x)?.array.get(y as usize).ok_or("List index")?
+            }
+            "size" if class.starts_with("Ljava/util/") => self.obj(x)?.array.len() as i32,
+            "singletonList" => {
+                let l = self.alloc("Ljava/util/List;")?;
+                self.object(l)?.array.push(x);
+                l
+            }
+            "get" if class == "Landroid/view/ViewConfiguration;" => self.alloc(class)?,
+            "getScaledTouchSlop" => 8,
+            "setUsage" | "setContentType" | "setAudioAttributes" | "setMaxStreams"
+                if class.starts_with("Landroid/media/") =>
+            {
+                x
+            }
+            "build" if class.starts_with("Landroid/media/") => self.alloc(class)?,
+            "load" if class == "Landroid/media/SoundPool;" => z,
+            "d" | "i" | "e" | "w" | "v" if class == "Landroid/util/Log;" => 0,
+            "newSingleThreadExecutor" => self.alloc("Ljava/util/concurrent/ExecutorService;")?,
+            "fill" if class == "Ljava/util/Arrays;" && args.len() == 2 => {
+                let n = self.obj(x)?.array.len();
+                self.fuel = self.fuel.checked_sub(n).ok_or("Array budget")?;
+                self.object(x)?.array.fill(y);
+                0
+            }
+
+            "getDefaultSensor" if matches!(y, 1 | 9) => self.alloc("Landroid/hardware/Sensor;")?,
+            "getDefaultSensor" => 0,
+            "registerListener" if class == "Landroid/hardware/SensorManager;" => {
+                self.listener = y;
+                self.sensor = self.alloc("Landroid/hardware/SensorEvent;")?;
+                self.sensor_data = self.alloc("[F")?;
+                self.object(self.sensor_data)?.array = vec![0, 0, 9.81f32.to_bits() as i32];
+                1
+            }
+            "unregisterListener" if class == "Landroid/hardware/SensorManager;" => {
+                self.listener = 0;
+                0
+            }
+            "getSize" if class.ends_with("$MeasureSpec;") => x & 0x3fffffff,
+            "resolveSizeAndState" => y & 0x3fffffff,
+            "setMeasuredDimension"
+            | "getSuggestedMinimumWidth"
+            | "getPaddingLeft"
+            | "getPaddingRight"
+            | "getPaddingTop"
+            | "getPaddingBottom" => 0,
+            "create" if class == "Landroid/media/MediaPlayer;" => self.alloc(class)?,
+            "start" if class == "Landroid/media/MediaPlayer;" => {
+                self.beep = true;
+                0
+            }
+            "getClass" => self.string(&self.obj(x)?.class.clone())?,
+            "getName" if class == "Ljava/lang/Class;" => self.string(
+                &self
+                    .text(x)?
+                    .trim_start_matches('L')
+                    .trim_end_matches(';')
+                    .replace('/', "."),
+            )?,
+            "getMainLooper" | "myLooper" => {
+                let id = self
+                    .heap
+                    .iter()
+                    .position(|o| o.class == "Landroid/os/Looper;");
+                if let Some(i) = id {
+                    i as i32
+                } else {
+                    self.alloc("Landroid/os/Looper;")?
+                }
+            }
+            "getDisplayMetrics"
+            | "getLayoutInflater"
+            | "getConfiguration"
+            | "getWindowManager"
+            | "getDefaultDisplay"
+            | "getViewTreeObserver"
+            | "getTheme" => self.alloc(class)?,
+            "getDefaultSharedPreferences" => self.string("default")?,
+            "applyDimension" if x <= 2 => y,
+            "setAction" | "setType" | "addCategory" | "putExtra"
+                if class == "Landroid/content/Intent;" =>
+            {
+                x
+            }
+            "setStatusBarColor"
+            | "setNavigationBarColor"
+            | "setOnSystemUiVisibilityChangeListener"
+            | "setVolumeControlStream"
+            | "clearFlags"
+            | "setSelected"
+            | "setTextAlignment"
+            | "setElevation"
+            | "setClipChildren"
+            | "setClipToPadding"
+            | "setWillNotDraw"
+            | "setClickable" => 0,
+            "numberOfLeadingZeros" if class == "Ljava/lang/Integer;" => x.leading_zeros() as i32,
+            "valueOf"
+                if matches!(
+                    class,
+                    "Ljava/lang/Integer;" | "Ljava/lang/Boolean;" | "Ljava/lang/Float;"
+                ) =>
+            {
+                let id = self.alloc(class)?;
+                self.object(id)?.color = x;
+                id
+            }
+            "intValue" | "booleanValue" | "floatValue" => self.obj(x)?.color,
+            "abs" if shorty == "II" => x.wrapping_abs(),
+            "max" if shorty == "III" => x.max(y),
+            "min" if shorty == "III" => x.min(y),
+            "currentTimeMillis" | "nanoTime" | "uptimeMillis" | "elapsedRealtime" => {
+                let t = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                self.result64(if name == "nanoTime" {
+                    t.as_nanos() as i64
+                } else {
+                    t.as_millis() as i64
+                })
+            }
             "<init>" if class == "Ljava/lang/Thread;" && args.len() == 2 => {
                 self.object(x)?.runnable = y;
                 0
@@ -590,9 +1386,14 @@ impl State {
                 }
                 self.alloc("ByteBuffer")?
             }
-            "order" | "asFloatBuffer" if class.starts_with("Ljava/nio/") => x,
+            "order" | "asShortBuffer" | "asFloatBuffer" if class.starts_with("Ljava/nio/") => x,
             "nativeOrder" if class == "Ljava/nio/ByteOrder;" => self.alloc("ByteOrder")?,
-            "put" if class == "Ljava/nio/FloatBuffer;" && shorty == "LL" => {
+            "put"
+                if matches!(
+                    class,
+                    "Ljava/nio/ShortBuffer;" | "Ljava/nio/FloatBuffer;" | "Ljava/nio/ByteBuffer;"
+                ) && shorty == "LL" =>
+            {
                 let data = self.obj(y)?.array.clone();
                 self.charge(data.len() * 4)?;
                 let buf = self.object(x)?;
@@ -640,7 +1441,6 @@ impl State {
             | "setTypeface"
             | "setAntiAlias"
             | "setStyle"
-            | "setStrokeWidth"
             | "setFocusable"
             | "setFocusableInTouchMode"
             | "setRequestedOrientation"
@@ -674,6 +1474,7 @@ impl State {
                 } else {
                     self.heap
                         .iter()
+                        .rev()
                         .filter_map(|o| o.view.as_ref())
                         .find(|v| v.id == y)
                         .map_or(0, |v| v.key)

@@ -9,7 +9,19 @@ struct Method {
     ins: usize,
     code: Vec<u16>,
 }
+fn wide(r: &[i32], i: usize) -> i64 {
+    r[i] as u32 as i64 | ((r[i + 1] as i64) << 32)
+}
+fn store64(r: &mut [i32], i: usize, v: i64) {
+    r[i] = v as i32;
+    r[i + 1] = (v >> 32) as i32
+}
+fn double(r: &[i32], i: usize) -> f64 {
+    f64::from_bits(wide(r, i) as u64)
+}
 pub struct Program {
+    init: HashMap<usize, usize>,
+    fields: Vec<(usize, usize)>,
     strings: Vec<String>,
     types: Vec<usize>,
     methods: Vec<Method>,
@@ -60,6 +72,14 @@ impl Program {
                 return Err("Invalid DEX type".into());
             }
             types.push(i)
+        }
+        let mut fields = vec![];
+        for p in table(80, 8)? {
+            let name = d.u32(p + 4)? as usize;
+            if name >= strings.len() {
+                return Err("Invalid field name".into());
+            }
+            fields.push((index(&types, d.u16(p)? as usize)?, name));
         }
         let protos = table(72, 12)?;
         let mut methods = vec![];
@@ -157,14 +177,26 @@ impl Program {
             }
         }
         Ok(Self {
-            strings,
             types,
+            init: methods
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| strings[m.name] == "<clinit>" && !m.code.is_empty())
+                .map(|(i, m)| (m.class, i))
+                .collect(),
+            strings,
+            fields,
             methods,
             statics,
         })
     }
     pub fn initialize(&self, state: &mut State) {
-        state.statics = self.statics.clone()
+        state.statics = self.statics.clone();
+        for (i, &(c, k)) in self.fields.iter().enumerate() {
+            if self.strings[c] == "Landroid/os/Build$VERSION;" && self.strings[k] == "SDK_INT" {
+                state.statics.insert(i as u16, 16);
+            }
+        }
     }
     pub fn named(
         &self,
@@ -181,11 +213,24 @@ impl Program {
         });
         i.map(|i| self.call(state, i, args, 0)).transpose()
     }
+    fn initialize_class(&self, state: &mut State, cls: usize, depth: usize) -> R<()> {
+        if let Some(id) = self.init.get(&cls) {
+            if state.initialized.insert(cls) {
+                self.call(state, *id, &[], depth + 1)?;
+            }
+        }
+        Ok(())
+    }
     fn call(&self, state: &mut State, id: usize, args: &[i32], depth: usize) -> R<i32> {
         if depth >= 32 {
             return Err("DEX call depth exceeded".into());
         }
         let m = self.methods.get(id).ok_or("Invalid invoke target")?;
+        if self.strings[m.name] == "<clinit>" {
+            state.initialized.insert(m.class);
+        } else if m.flags & 8 != 0 {
+            self.initialize_class(state, m.class, depth)?;
+        }
         if m.flags & 0x100 != 0 {
             return state.libraries.invoke(
                 &self.strings[m.class],
@@ -197,6 +242,53 @@ impl Program {
             );
         }
         if m.code.is_empty() {
+            let name = self.strings[m.name].as_str();
+            let class = self.strings[m.class].as_str();
+            if class == "Ljava/lang/Math;"
+                && args.len() >= 2
+                && self.strings[m.shorty].starts_with("DD")
+            {
+                let a = double(args, 0);
+                let v = match name {
+                    "sqrt" => a.sqrt(),
+                    "pow" if args.len() == 4 => a.powf(double(args, 2)),
+                    "sin" => a.sin(),
+                    "cos" => a.cos(),
+                    "abs" => a.abs(),
+                    "exp" => a.exp(),
+                    "floor" => a.floor(),
+                    "ceil" => a.ceil(),
+                    "toRadians" => a.to_radians(),
+                    "toDegrees" => a.to_degrees(),
+                    _ => return Err(format!("Unsupported math {name}")),
+                };
+                return Ok(state.result64(v.to_bits() as i64));
+            }
+            if name == "isNaN" && class == "Ljava/lang/Double;" && args.len() == 2 {
+                return Ok(double(args, 0).is_nan() as i32);
+            }
+            if matches!(name, "setContentView" | "inflate")
+                && args.len() > 1
+                && state.layout(args[1])
+            {
+                let root = state.create_layout(args[1])?;
+                for (k, cls) in state.custom.drain(..).collect::<Vec<_>>() {
+                    if let Some((id, _)) = self.methods.iter().enumerate().find(|(_, m)| {
+                        self.strings[m.class] == cls
+                            && self.strings[m.name] == "<init>"
+                            && m.ins == 3
+                            && !m.code.is_empty()
+                    }) {
+                        let attrs = state.alloc("Landroid/util/AttributeSet;")?;
+                        self.call(state, id, &[k, state.activity, attrs], depth + 1)?;
+                    }
+                }
+                if name == "setContentView" {
+                    state.root = root;
+                    return Ok(0);
+                }
+                return Ok(root);
+            }
             return state.host(
                 &self.strings[m.class],
                 &self.strings[m.name],
@@ -247,6 +339,29 @@ impl Program {
                     let value = *regs.get(y).ok_or("Bad register")?;
                     *regs.get_mut(x).ok_or("Bad register")? = value
                 }
+                4 => {
+                    let v = wide(&regs, b);
+                    store64(&mut regs, a, v)
+                }
+                5 | 6 => {
+                    let (x, y) = if op == 5 {
+                        (dst, word(pc)? as usize)
+                    } else {
+                        pc += 1;
+                        (word(pc - 1)? as usize, word(pc)? as usize)
+                    };
+                    pc += 1;
+                    if x >= 511 || y >= 511 {
+                        return Err("Invalid wide register".into());
+                    }
+                    let v = wide(&regs, y);
+                    store64(&mut regs, x, v)
+                }
+                11 => {
+                    regs[dst] = ret;
+                    regs[dst + 1] = state.high
+                }
+                16 => return Ok(state.result64(wide(&regs, dst))),
                 10 | 12 => regs[dst] = ret,
                 14 => return Ok(0),
                 15 | 17 => return Ok(regs[dst]),
@@ -263,6 +378,28 @@ impl Program {
                     regs[dst] = (word(pc)? as i32) << 16;
                     pc += 1
                 }
+                0x16..=0x19 => {
+                    let v = match op {
+                        0x16 => word(pc)? as i16 as i64,
+                        0x17 => int(pc)? as i64,
+                        0x18 => int(pc)? as u32 as i64 | ((int(pc + 2)? as i64) << 32),
+                        _ => (word(pc)? as i64) << 48,
+                    };
+                    pc += [1, 2, 4, 1][op - 0x16];
+                    store64(&mut regs, dst, v)
+                }
+                0x1c => {
+                    regs[dst] =
+                        state.string(&self.strings[index(&self.types, word(pc)? as usize)?])?;
+                    pc += 1
+                }
+                0x20 => {
+                    let class = &self.strings[index(&self.types, word(pc)? as usize)?];
+                    regs[a] = (regs[b] != 0
+                        && (class == "Ljava/lang/Object;" || state.obj(regs[b])?.class == *class))
+                        as i32;
+                    pc += 1
+                }
                 0x1a | 0x1b => {
                     let i = if op == 0x1b {
                         let i = int(pc)? as usize;
@@ -274,10 +411,15 @@ impl Program {
                     };
                     regs[dst] = state.string(self.strings.get(i).ok_or("Invalid string index")?)?
                 }
+                0x1d | 0x1e => {
+                    state.obj(regs[dst])?;
+                }
                 0x1f => pc += 1,
                 0x21 => regs[a] = state.obj(regs[b])?.array.len() as i32,
                 0x22 => {
-                    let class = &self.strings[index(&self.types, word(pc)? as usize)?];
+                    let cls = index(&self.types, word(pc)? as usize)?;
+                    self.initialize_class(state, cls, depth)?;
+                    let class = &self.strings[cls];
                     regs[dst] = state.alloc(class)?;
                     pc += 1
                 }
@@ -335,6 +477,12 @@ impl Program {
                         }
                     }
                 }
+                0x27 => {
+                    return Err(format!(
+                        "Guest exception in {}.{}",
+                        self.strings[m.class], self.strings[m.name]
+                    ))
+                }
                 0x28 => pc = jump(dst as i8 as i32)?,
                 0x29 => pc = jump(word(pc)? as i16 as i32)?,
                 0x2a => pc = jump(int(pc)?)?,
@@ -355,6 +503,20 @@ impl Program {
                             break;
                         }
                     }
+                }
+                0x2d..=0x31 => {
+                    let p = word(pc)? as usize;
+                    pc += 1;
+                    let (i, j) = (p & 255, p >> 8);
+                    let cmp = match op {
+                        0x31 => Some(wide(&regs, i).cmp(&wide(&regs, j))),
+                        0x2f | 0x30 => double(&regs, i).partial_cmp(&double(&regs, j)),
+                        _ => f32::from_bits(regs[i] as u32)
+                            .partial_cmp(&f32::from_bits(regs[j] as u32)),
+                    };
+                    regs[dst] = cmp
+                        .map(|x| x as i32)
+                        .unwrap_or(if op & 1 == 1 { -1 } else { 1 })
                 }
                 0x32..=0x3d => {
                     let (x, y) = if op >= 0x38 {
@@ -380,7 +542,28 @@ impl Program {
                     }
                 }
                 0x52..=0x58 => {
-                    regs[a] = *state.obj(regs[b])?.fields.get(&word(pc)?).unwrap_or(&0);
+                    let id = word(pc)?;
+                    let (c, k) = *self.fields.get(id as usize).ok_or("Field index")?;
+                    let obj = state.obj(regs[b])?;
+                    if op == 0x53 {
+                        regs[a + 1] = *obj.upper.get(&id).unwrap_or(&0)
+                    }
+                    regs[a] = match (self.strings[c].as_str(), self.strings[k].as_str()) {
+                        ("Landroid/util/DisplayMetrics;", "density" | "scaledDensity") => {
+                            1f32.to_bits() as i32
+                        }
+                        ("Landroid/util/DisplayMetrics;", "densityDpi") => 160,
+                        ("Landroid/util/DisplayMetrics;", "widthPixels") => 480,
+                        ("Landroid/util/DisplayMetrics;", "heightPixels") => 760,
+                        ("Landroid/graphics/Paint$FontMetrics;", "ascent" | "top") => {
+                            (-0.8 * obj.size as f32).to_bits() as i32
+                        }
+                        ("Landroid/graphics/Paint$FontMetrics;", "descent" | "bottom") => {
+                            (0.2 * obj.size as f32).to_bits() as i32
+                        }
+                        ("Landroid/hardware/SensorEvent;", "values") => state.sensor_data,
+                        _ => *obj.fields.get(&id).unwrap_or(&0),
+                    };
                     pc += 1
                 }
                 0x59..=0x5f => {
@@ -388,14 +571,28 @@ impl Program {
                     if !state.obj(regs[b])?.fields.contains_key(&field) {
                         state.charge(32)?
                     }
+                    if op == 0x5a {
+                        state.object(regs[b])?.upper.insert(field, regs[a + 1]);
+                    }
                     state.object(regs[b])?.fields.insert(field, regs[a]);
                     pc += 1
                 }
                 0x60..=0x66 => {
+                    self.initialize_class(
+                        state,
+                        self.fields.get(word(pc)? as usize).ok_or("Static field")?.0,
+                        depth,
+                    )?;
+                    if op == 0x61 {
+                        regs[dst + 1] = *state.upper.get(&word(pc)?).unwrap_or(&0)
+                    }
                     regs[dst] = *state.statics.get(&word(pc)?).unwrap_or(&0);
                     pc += 1
                 }
                 0x67..=0x6d => {
+                    if op == 0x68 {
+                        state.upper.insert(word(pc)?, regs[dst + 1]);
+                    }
                     state.statics.insert(word(pc)?, regs[dst]);
                     pc += 1
                 }
@@ -419,6 +616,56 @@ impl Program {
                 }
                 0x7b => regs[a] = regs[b].wrapping_neg(),
                 0x7c => regs[a] = !regs[b],
+                0x7f => regs[a] = regs[b] ^ i32::MIN,
+                0x81 | 0x83 | 0x89 => {
+                    let v = match op {
+                        0x81 => regs[b] as i64,
+                        0x83 => (regs[b] as f64).to_bits() as i64,
+                        _ => (f32::from_bits(regs[b] as u32) as f64).to_bits() as i64,
+                    };
+                    store64(&mut regs, a, v)
+                }
+                0x84 => regs[a] = regs[b],
+                0x85 => regs[a] = (wide(&regs, b) as f32).to_bits() as i32,
+                0x8a => regs[a] = double(&regs, b) as i32,
+                0x8c => regs[a] = (double(&regs, b) as f32).to_bits() as i32,
+                0xab..=0xaf | 0xcb..=0xcf | 0x9b..=0xa5 | 0xbb..=0xc5 => {
+                    let (d, i, j, k) = if op < 0xb0 {
+                        let p = word(pc)? as usize;
+                        pc += 1;
+                        (dst, p & 255, p >> 8, op)
+                    } else {
+                        (a, a, b, op - 32)
+                    };
+                    let v = if k >= 0xab {
+                        let (x, y) = (double(&regs, i), double(&regs, j));
+                        (match k {
+                            0xab => x + y,
+                            0xac => x - y,
+                            0xad => x * y,
+                            0xae => x / y,
+                            _ => x % y,
+                        })
+                        .to_bits() as i64
+                    } else {
+                        let (x, y) = (wide(&regs, i), wide(&regs, j));
+                        match k {
+                            0x9b => x.wrapping_add(y),
+                            0x9c => x.wrapping_sub(y),
+                            0x9d => x.wrapping_mul(y),
+                            0x9e if y != 0 => x.wrapping_div(y),
+                            0x9f if y != 0 => x.wrapping_rem(y),
+                            0xa0 => x & y,
+                            0xa1 => x | y,
+                            0xa2 => x ^ y,
+                            0xa3 => x.wrapping_shl(y as u32),
+                            0xa4 => x.wrapping_shr(y as u32),
+                            0xa5 => (x as u64).wrapping_shr(y as u32) as i64,
+                            _ => return Err("Division by zero".into()),
+                        }
+                    };
+                    store64(&mut regs, d, v)
+                }
                 0x82 => regs[a] = (regs[b] as f32).to_bits() as i32,
                 0x87 => regs[a] = f32::from_bits(regs[b] as u32) as i32,
                 0x8d => regs[a] = regs[b] as i8 as i32,

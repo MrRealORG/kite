@@ -86,7 +86,12 @@ pub fn resolve(table: &Table, s: &str) -> String {
             break;
         }
     }
-    v.into()
+    match v.strip_prefix('@').and_then(|s| s.parse::<u32>().ok()) {
+        Some(0x01060014) => "#99cc00".into(),
+        Some(0x0106000b) => "#ffffff".into(),
+        Some(0x0106000c) => "#000000".into(),
+        _ => v.into(),
+    }
 }
 pub fn xml(data: &[u8]) -> R<Vec<Tag>> {
     let r = Reader(data);

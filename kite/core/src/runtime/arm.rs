@@ -1,5 +1,5 @@
 //! Translate a restricted class of AArch64 leaf functions into register
-//! operations. No executable host memory, guest addresses or system calls.
+//! operations and private stack offsets. No host pointers or system calls.
 use super::{HashMap, Reader, R};
 use std::sync::Arc;
 
@@ -12,6 +12,12 @@ enum Op {
     LogicImm(u32, u32),
     LogicReg(u32),
     MovKeep(u32, u32),
+    Adjust(usize, bool),
+    Stack {
+        offset: i32,
+        width: usize,
+        load: bool,
+    },
     Ret,
     Nop,
 }
@@ -33,6 +39,23 @@ fn decode(w: u32) -> R<Ins> {
     let val = ((w >> 5) & 65535) << shift;
     let sub = w & (1 << 30) != 0;
     let op = match w {
+        _ if w & 0xbf8003ff == 0x910003ff => Op::Adjust(imm as usize, sub),
+        _ if n == 31
+            && w >> 30 < 3
+            && (w & 0x3f800000 == 0x39000000 || w & 0x3f800c00 == 0x38000000) =>
+        {
+            let width = 1usize << (w >> 30);
+            let offset = if w & (1 << 24) != 0 {
+                (((w >> 10) & 4095) as usize * width) as i32
+            } else {
+                ((w << 11) as i32) >> 23
+            };
+            Op::Stack {
+                offset,
+                width,
+                load: w & (1 << 22) != 0,
+            }
+        }
         0xd65f03c0 => Op::Ret,
         0xd503201f | 0xd503245f => Op::Nop,
         _ if w & 0xff800000 == 0x52800000 => Op::Imm(val),
@@ -90,12 +113,53 @@ fn run(block: &Block, args: &[i32]) -> R<i32> {
             x.wrapping_add(y)
         }
     };
+    let mut stack = [0u8; 4096];
+    let mut valid = [false; 4096];
+    let mut sp = stack.len();
     for ins in block {
         let read = |i: usize| regs[i].ok_or("ARM function depends on an unavailable register");
         let a = || read(ins.n);
         let b = || read(ins.m);
         let value = match ins.op {
             Op::Nop => continue,
+            Op::Adjust(n, down) => {
+                let next = if down {
+                    sp.checked_sub(n)
+                } else {
+                    sp.checked_add(n)
+                }
+                .filter(|&p| p <= stack.len())
+                .ok_or("ARM stack limit")?;
+                if next < sp {
+                    valid[next..sp].fill(false)
+                }
+                sp = next;
+                continue;
+            }
+            Op::Stack {
+                offset,
+                width,
+                load,
+            } => {
+                let p = sp
+                    .checked_add_signed(offset as isize)
+                    .filter(|&p| p >= sp && p <= stack.len() - width && sp % 16 == 0)
+                    .ok_or("ARM stack bounds")?;
+                let range = p..p + width;
+                if load {
+                    if !valid[range.clone()].iter().all(|b| *b) {
+                        return Err("Uninitialized ARM stack".into());
+                    }
+                    let mut bytes = [0; 4];
+                    bytes[..width].copy_from_slice(&stack[range]);
+                    u32::from_le_bytes(bytes)
+                } else {
+                    stack[range.clone()].copy_from_slice(&read(ins.d)?.to_le_bytes()[..width]);
+                    valid[range].fill(true);
+                    continue;
+                }
+            }
+            Op::Ret if sp != stack.len() => return Err("Unbalanced ARM stack".into()),
             Op::Ret => return Ok(read(0)? as i32),
             Op::Imm(v) => v,
             Op::MovKeep(mask, v) => (read(ins.d)? & mask) | v,
@@ -247,6 +311,35 @@ impl Libraries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stack_operations() {
+        let exec = |words: &[u32]| {
+            run(
+                &translate(
+                    &words
+                        .iter()
+                        .flat_map(|x| x.to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )?,
+                &[0x12345678],
+            )
+        };
+        for (store, load, result) in [
+            (0x390003e2, 0x394003e0, 0x78),
+            (0x790003e2, 0x794003e0, 0x5678),
+            (0xb9000fe2, 0xb9400fe0, 0x12345678),
+            (0xb80043e2, 0xb84043e0, 0x12345678),
+        ] {
+            assert_eq!(
+                exec(&[0xd10043ff, store, load, 0x910043ff, 0xd65f03c0]),
+                Ok(result)
+            );
+        }
+        for w in [0xb94003e0, 0xb90013e2, 0xb85fc3e0] {
+            assert!(exec(&[0xd10043ff, w, 0x910043ff, 0xd65f03c0]).is_err());
+        }
+        assert!(exec(&[0xb9400040, 0xd65f03c0]).is_err());
+    }
     #[test]
     fn translate_sum() {
         let bytes = [0x0b020068u32, 0x12002500, 0xd65f03c0]

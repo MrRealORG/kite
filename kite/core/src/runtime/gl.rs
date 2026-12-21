@@ -89,28 +89,66 @@ impl Scene {
         self.mat[self.active] = mul(self.mat[self.active], m)
     }
 }
+fn triangles(mode: i32, indices: &[usize]) -> R<Vec<usize>> {
+    if indices.len() > 3072 {
+        return Err("Index limit".into());
+    }
+    Ok(match mode {
+        4 if indices.len() % 3 == 0 => indices.to_vec(),
+        5 => indices
+            .windows(3)
+            .enumerate()
+            .flat_map(|(i, w)| {
+                if i % 2 == 0 {
+                    [w[0], w[1], w[2]]
+                } else {
+                    [w[1], w[0], w[2]]
+                }
+            })
+            .collect(),
+        6 => indices
+            .windows(2)
+            .skip(1)
+            .flat_map(|w| [indices[0], w[0], w[1]])
+            .collect(),
+        _ => return Err("Unsupported GL primitive".into()),
+    })
+}
 pub fn call(state: &mut State, name: &str, args: &[i32]) -> R<i32> {
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
     let f = |i| f32::from_bits(a(i) as u32);
     let color = || [f(1), f(2), f(3), f(4)].map(|x| x.clamp(0., 1.));
-    if name == "glDrawArrays" {
+    if matches!(name, "glDrawArrays" | "glDrawElements") {
         let g = &state.gl;
-        let n = a(3) as usize;
-        if a(1) != 4
-            || n > 3072
-            || n % 3 != 0
-            || g.vertices.len() + n > 3072
-            || g.vertex == 0
-            || a(2) < 0
-        {
+        let indices = if name == "glDrawElements" {
+            if !matches!(a(3), 0x1401 | 0x1403) || !(0..=3072).contains(&a(2)) {
+                return Err("GL index type or count".into());
+            }
+            let src = state.obj(a(4))?;
+            let mask = if a(3) == 0x1401 { 255 } else { 65535 };
+            src.array
+                .get(src.position..src.position + a(2) as usize)
+                .ok_or("Index buffer too short")?
+                .iter()
+                .map(|i| (i & mask) as usize)
+                .collect::<Vec<_>>()
+        } else {
+            if a(2) < 0 || !(0..=3072).contains(&a(3)) {
+                return Err("GL vertex range".into());
+            }
+            (a(2) as usize..a(2) as usize + a(3) as usize).collect()
+        };
+        let order = triangles(a(1), &indices)?;
+        let n = order.len();
+        if n > 3072 || n % 3 != 0 || g.vertices.len() + n > 3072 || g.vertex == 0 || a(2) < 0 {
             return Err("GL10 expects at most 1,024 triangles per frame".into());
         }
         state.fuel = state.fuel.checked_sub(n * 3).ok_or("Vertex budget")?;
         let buf = state.obj(g.vertex)?;
         let mut batch = Vec::with_capacity(n);
         let m = mul(g.mat[1], g.mat[0]);
-        for k in 0..n {
-            let p = (a(2) as usize + k) * g.stride + buf.position;
+        for k in order {
+            let p = k * g.stride + buf.position;
             let src = buf
                 .array
                 .get(p..p + g.dim)
@@ -241,6 +279,12 @@ pub fn call(state: &mut State, name: &str, args: &[i32]) -> R<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn primitive_order() {
+        assert_eq!(triangles(5, &[0, 1, 2, 3]).unwrap(), [0, 1, 2, 2, 1, 3]);
+        assert_eq!(triangles(6, &[4, 3, 2, 1]).unwrap(), [4, 3, 2, 4, 2, 1]);
+        assert!(triangles(4, &[1, 2]).is_err())
+    }
     #[test]
     fn perspective_rotation_order() {
         let m = rotate(90., 0., 0., 1.).unwrap();
