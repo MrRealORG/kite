@@ -665,7 +665,11 @@ pub fn register(vm: &mut Vm) {
         ("toSeconds", h!(vm, a, unit_ms(vm, a[0], w(a, 1)) / 1000)),
         ("toMinutes", h!(vm, a, unit_ms(vm, a[0], w(a, 1)) / 60000)),
         ("toHours", h!(vm, a, unit_ms(vm, a[0], w(a, 1)) / 3600000)),
-        ("toNanos", h!(vm, a, unit_ms(vm, a[0], w(a, 1)).wrapping_mul(1_000_000))),
+        ("toNanos", h!(vm, a, unit_conv(vm, a[0], w(a, 1), 0))),
+        ("toMicros", h!(vm, a, unit_conv(vm, a[0], w(a, 1), 1))),
+        ("toDays", h!(vm, a, unit_conv(vm, a[0], w(a, 1), 6))),
+        ("convert(JLjava/util/concurrent/TimeUnit;)", h!(vm, a, { let src = vm.xget(a[3], "unit"); let ns = unit_ns(src) * (w(a, 1) as i64 as i128); let t = unit_ns(vm.xget(a[0], "unit")); (ns / t).clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64 })),
+        ("ordinal", h!(vm, a, vm.xget(a[0], "unit"))),
         ("sleep", h!(vm, a, { let ms = unit_ms(vm, a[0], w(a, 1)); vm.sleep(ms); 0 })),
     ]);
     // ---- java.util.Timer ----
@@ -790,6 +794,11 @@ pub fn register(vm: &mut Vm) {
         ("getCountry", h!(vm, a, { let t = vm.st(vm.xget(a[0], "tag") as Ref); let l = t.split(['-', '_']).nth(1).unwrap_or("").to_string(); vm.str(&l)? as u64 })),
         ("toString", h!(vm, a, { let t = vm.st(vm.xget(a[0], "tag") as Ref).replace('-', "_"); vm.str(&t)? as u64 })),
         ("toLanguageTag", h!(vm, a, vm.xget(a[0], "tag"))),
+        ("getScript", h!(vm, a, { let t = vm.st(vm.xget(a[0], "tag") as Ref); let s = t.split(['-', '_']).skip(1).find(|p| p.len() == 4).unwrap_or("").to_string(); vm.str(&s)? as u64 })),
+        ("getVariant", h!(vm, a, vm.intern("")? as u64)),
+        ("getISO3Language", h!(vm, a, vm.intern("eng")? as u64)),
+        ("getISO3Country", h!(vm, a, vm.intern("USA")? as u64)),
+        ("getDisplayCountry", h!(vm, a, vm.intern("United States")? as u64)),
         ("getDisplayLanguage", h!(vm, a, vm.intern("English")? as u64)),
         ("getDisplayName", h!(vm, a, vm.intern("English (United States)")? as u64)),
         ("setDefault", h!(vm, a, 0)),
@@ -1306,4 +1315,13 @@ fn deep_str(vm: &mut Vm, r: Ref) -> VR<String> {
         })
     }
     Ok(format!("[{}]", parts.join(", ")))
+}
+
+fn unit_ns(u: u64) -> i128 {
+    [1i128, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000][u.min(6) as usize]
+}
+/// Convert a duration in the unit object to the unit with index `to` (0 = nanoseconds .. 6 = days), saturating like Java.
+pub fn unit_conv(vm: &Vm, unit: Ref, v: u64, to: u64) -> u64 {
+    let ns = unit_ns(vm.xget(unit, "unit")) * (v as i64 as i128);
+    (ns / unit_ns(to)).clamp(i64::MIN as i128, i64::MAX as i128) as i64 as u64
 }

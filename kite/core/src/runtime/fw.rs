@@ -17,6 +17,8 @@ const SUPERS: &[(&str, &str)] = &[
     ("Ljava/lang/Exception;", "Ljava/lang/Throwable;"),
     ("Ljava/lang/Error;", "Ljava/lang/Throwable;"),
     ("Ljava/lang/RuntimeException;", "Ljava/lang/Exception;"),
+    ("Landroid/util/AndroidException;", "Ljava/lang/Exception;"),
+    ("Landroid/content/pm/PackageManager$NameNotFoundException;", "Landroid/util/AndroidException;"),
     ("Ljava/lang/NullPointerException;", "Ljava/lang/RuntimeException;"),
     ("Ljava/lang/IllegalArgumentException;", "Ljava/lang/RuntimeException;"),
     ("Ljava/lang/NumberFormatException;", "Ljava/lang/IllegalArgumentException;"),
@@ -206,6 +208,7 @@ const SUPERS: &[(&str, &str)] = &[
     ("Landroid/graphics/drawable/StateListDrawable;", "Landroid/graphics/drawable/Drawable;"),
     ("Landroid/graphics/drawable/LayerDrawable;", "Landroid/graphics/drawable/Drawable;"),
     ("Landroid/graphics/drawable/VectorDrawable;", "Landroid/graphics/drawable/Drawable;"),
+    ("Landroid/graphics/drawable/AnimatedVectorDrawable;", "Landroid/graphics/drawable/Drawable;"),
     ("Landroid/graphics/drawable/AnimationDrawable;", "Landroid/graphics/drawable/Drawable;"),
     ("Landroid/graphics/drawable/RippleDrawable;", "Landroid/graphics/drawable/LayerDrawable;"),
     ("Landroid/graphics/LinearGradient;", "Landroid/graphics/Shader;"),
@@ -398,6 +401,11 @@ pub fn new_native(vm: &mut Vm, c: u32) -> Native {
 }
 
 pub fn static_field(vm: &mut Vm, cls: &str, name: &str) -> VR<u64> {
+    if cls.starts_with("Ljava/time/") {
+        if let Some(v) = super::jtime::static_field(vm, cls, name)? {
+            return Ok(v);
+        }
+    }
     let int = |v: i32| v as u32 as u64;
     Ok(match (cls, name) {
         ("Landroid/os/Build$VERSION;", "SDK_INT") => int(30),

@@ -756,7 +756,7 @@ fn class_of(vm: &mut Vm, r: Ref) -> VR<u64> {
     let c = vm.cls_of(r).ok_or("null")?;
     Ok(vm.class_obj(c)? as u64)
 }
-fn class_cid(vm: &mut Vm, r: Ref) -> VR<u32> {
+pub fn class_cid(vm: &mut Vm, r: Ref) -> VR<u32> {
     match vm.o(r)?.n {
         Native::Class(c) => Ok(c),
         _ => fatal("Expected java.lang.Class"),
@@ -1208,6 +1208,7 @@ pub fn register(vm: &mut Vm) {
         ("sum", h!(vm, a, (d(a, 0) + d(a, 2)).to_bits())),
     ]);
     vm.reg("Ljava/lang/Boolean;", &[
+        ("getBoolean", h!(vm, a, 0)),
         ("valueOf(Z)", h!(vm, a, { let n = if a[0] != 0 { "TRUE" } else { "FALSE" }; let c = vm.sym("Ljava/lang/Boolean;"); let s = vm.sym(n); vm.fw_static_get(c, s)? })),
         ("valueOf(Ljava/lang/String;)", h!(vm, a, { let t = a[0] != 0 && vm.st(a[0]).eq_ignore_ascii_case("true"); let c = vm.sym("Ljava/lang/Boolean;"); let s = vm.sym(if t { "TRUE" } else { "FALSE" }); vm.fw_static_get(c, s)? })),
         ("parseBoolean", h!(vm, a, (a[0] != 0 && vm.st(a[0]).eq_ignore_ascii_case("true")) as u64)),
@@ -1319,6 +1320,7 @@ pub fn register(vm: &mut Vm) {
             let v = match &*k { "line.separator" => "\n", "file.separator" => "/", "path.separator" => ":", "java.vm.version" => "2.1.0", "os.name" => "Linux", "os.arch" => "aarch64", "http.agent" => "Dalvik/2.1.0 (Linux; U; Android 11; KITE)", "user.home" | "java.io.tmpdir" => "/data/local/tmp", _ => "" };
             if v.is_empty() { if a.len() > 1 { a[1] as u64 } else { 0 } } else { vm.intern(v)? as u64 }
         })),
+        ("getenv()", h!(vm, a, vm.alloc("Ljava/util/HashMap;")? as u64)),
         ("getenv", h!(vm, a, 0)),
         ("lineSeparator", h!(vm, a, vm.intern("\n")? as u64)),
         ("gc", h!(vm, a, 0)),
@@ -1394,6 +1396,9 @@ pub fn register(vm: &mut Vm) {
         ("getSimpleName", h!(vm, a, { let c = class_cid(vm, a[0])?; let n = java_name(vm.cname(c)); let s = n.rsplit(['.', '$']).next().unwrap_or("").to_string(); vm.str(&s)? as u64 })),
         ("toString", h!(vm, a, { let c = class_cid(vm, a[0])?; let n = format!("class {}", java_name(vm.cname(c))); vm.str(&n)? as u64 })),
         ("getPackage", h!(vm, a, { let p = vm.alloc("Ljava/lang/Package;")?; let c = class_cid(vm, a[0])?; let n = java_name(vm.cname(c)); let pk = n.rsplit_once('.').map(|x| x.0).unwrap_or("").to_string(); let s = vm.str(&pk)?; vm.xset(p, "name", s as u64); p as u64 })),
+        ("isAnonymousClass", h!(vm, a, { let c = class_cid(vm, a[0])?; let n = vm.cname(c).to_string(); n.rsplit_once('$').is_some_and(|(_, t)| t.trim_end_matches(';').chars().all(|ch| ch.is_ascii_digit()) && t.len() > 1) as u64 })),
+        ("isLocalClass", h!(vm, a, 0)),
+        ("isMemberClass", h!(vm, a, { let c = class_cid(vm, a[0])?; let n = vm.cname(c).to_string(); n.rsplit_once('$').is_some_and(|(_, t)| !t.trim_end_matches(';').chars().all(|ch| ch.is_ascii_digit())) as u64 })),
         ("getSuperclass", h!(vm, a, { let c = class_cid(vm, a[0])?; match vm.classes[c as usize].sup { Some(s) => vm.class_obj(s)? as u64, None => 0 } })),
         ("isInstance", h!(vm, a, { let c = class_cid(vm, a[0])?; vm.instance_of(a[1], c) as u64 })),
         ("isAssignableFrom", h!(vm, a, { let (c, d) = (class_cid(vm, a[0])?, class_cid(vm, a[1])?); vm.is_sub(d, c) as u64 })),
@@ -1503,7 +1508,17 @@ pub fn register(vm: &mut Vm) {
         ("getInstanceStrong", h!(vm, a, vm.alloc("Ljava/security/SecureRandom;")? as u64)),
     ]);
     vm.reg("Ljava/util/concurrent/ThreadLocalRandom;", &[("current", h!(vm, a, global_rnd(vm)? as u64))]);
-    vm.reg("Ljava/security/SecureRandom;", &[("getInstance", h!(vm, a, vm.alloc("Ljava/security/SecureRandom;")? as u64))]);
+    vm.reg("Ljava/security/SecureRandom;", &[
+        ("getInstance", h!(vm, a, vm.alloc("Ljava/security/SecureRandom;")? as u64)),
+        ("getSeed", h!(vm, a, { let n = (a[0] as usize).min(1 << 16); let mut b = vec![0u8; n]; seed_bytes(&mut b); vm.byte_array(&b)? as u64 })),
+    ]);
+    // System properties beyond getProperty are absent: the default argument (or null) is returned.
+    vm.reg("Ljava/lang/Integer;", &[("getInteger(Ljava/lang/String;)", h!(vm, a, 0)), ("getInteger(Ljava/lang/String;I)", h!(vm, a, boxed(vm, "Ljava/lang/Integer;", a[1] as u64)? as u64)), ("getInteger(Ljava/lang/String;Ljava/lang/Integer;)", h!(vm, a, a[1] as u64))]);
+    vm.reg("Ljava/lang/Long;", &[("getLong(Ljava/lang/String;)", h!(vm, a, 0)), ("getLong(Ljava/lang/String;J)", h!(vm, a, boxed(vm, "Ljava/lang/Long;", w(a, 1))? as u64)), ("getLong(Ljava/lang/String;Ljava/lang/Long;)", h!(vm, a, a[1] as u64))]);
+    vm.reg("Ljava/security/AccessController;", &[
+        ("doPrivileged", h!(vm, a, vm.vcall(a[0], "run", "()Ljava/lang/Object;", &[])?)),
+        ("getContext", h!(vm, a, vm.alloc("Ljava/security/AccessControlContext;")? as u64)),
+    ]);
     vm.reg("Ljava/util/UUID;", &[
         ("randomUUID", h!(vm, a, {
             let r = global_rnd(vm)?;
@@ -1521,6 +1536,7 @@ pub fn register(vm: &mut Vm) {
     ]);
     register_collections(vm);
     super::jlib2::register(vm);
+    super::jtime::register(vm);
     register_nav(vm);
 }
 pub fn radix(v: i64, r: u32) -> String {
@@ -1848,5 +1864,16 @@ pub fn register_nav(vm: &mut Vm) {
             ("descendingSet", h!(vm, a, descending(vm, a[0], true)? as u64)),
             ("comparator", h!(vm, a, jmap(vm, a[0])?.comparator as u64)),
         ]);
+    }
+}
+
+/// Seed bytes from the host clock and address-space entropy; not cryptographic.
+fn seed_bytes(b: &mut [u8]) {
+    let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) ^ (b.as_ptr() as u64);
+    for v in b.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *v = x as u8;
     }
 }
